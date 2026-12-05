@@ -114,6 +114,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -128,15 +129,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -158,7 +165,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -174,6 +183,7 @@ import com.example.data.preferences.DynamicColorVibrancy
 import com.example.data.preferences.ExpressiveTouchStyle
 import com.example.data.preferences.GlowColorPreset
 import com.example.data.preferences.GlowTarget
+import com.example.data.preferences.KeyPressEffect
 import com.example.data.preferences.ResultAnimStyle
 import com.example.ui.CalculatorUiState
 import com.example.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
@@ -183,6 +193,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -403,7 +414,7 @@ fun SettingsBottomSheet(
 
                     val closeInteraction = remember { MutableInteractionSource() }
                     val closePressed by closeInteraction.collectIsPressedAsState()
-                    val closeCorner by animateDpAsState(
+                    val closeCornerState = animateDpAsState(
                         targetValue = if (closePressed) 12.dp else 20.dp,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -411,7 +422,7 @@ fun SettingsBottomSheet(
                         ),
                         label = "close_btn_corner"
                     )
-                    val closeScale by animateFloatAsState(
+                    val closeScaleState = animateFloatAsState(
                         targetValue = if (closePressed) 0.90f else 1f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -419,19 +430,22 @@ fun SettingsBottomSheet(
                         ),
                         label = "close_btn_scale"
                     )
-                    val closeShape = RoundedCornerShape(closeCorner)
-                    Surface(
-                        shape = closeShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                    val closeShape = rememberDynamicRoundedShape(closeCornerState)
+                    val closeContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    val closeBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(40.dp)
                             .minimumInteractiveComponentSize()
                             .graphicsLayer {
-                                scaleX = closeScale
-                                scaleY = closeScale
+                                val s = closeScaleState.value
+                                scaleX = s
+                                scaleY = s
                             }
                             .clip(closeShape)
+                            .drawBehind { drawRect(closeContainerColor) }
+                            .border(1.dp, closeBorderColor, closeShape)
                             .clickable(
                                 interactionSource = closeInteraction,
                                 indication = androidx.compose.material3.ripple(),
@@ -439,14 +453,12 @@ fun SettingsBottomSheet(
                             )
                             .testTag("settings_close_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_close),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_close),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
                 HorizontalDivider(
@@ -457,6 +469,9 @@ fun SettingsBottomSheet(
                 )
             }
 
+            val layoutPreviewState = remember(state) { state.toLayoutPreviewState() }
+            val designTab = state.settingsDesignTab.coerceIn(0, 1)
+
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(
@@ -465,7 +480,6 @@ fun SettingsBottomSheet(
                     top = 10.dp,
                     bottom = 18.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
@@ -477,152 +491,177 @@ fun SettingsBottomSheet(
                     }
             ) {
                 // Section 1: Sound & Haptic Feedback
-                item(key = "section_feedback") {
-                SettingsSectionCard(title = stringResource(R.string.settings_section_feedback)) {
-                    SettingsSwitchRow(
-                        icon = if (state.isSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                        title = stringResource(R.string.feedback_sound_label),
-                        checked = state.isSoundEnabled,
-                        onToggle = onToggleSound,
-                        testTag = "settings_sound_switch"
+                item(key = "feedback_header", contentType = "section_header") {
+                    SettingsSectionHeader(
+                        title = stringResource(R.string.settings_section_feedback),
+                        topSpacing = 0.dp
                     )
+                }
 
-                    AnimatedVisibility(
-                        visible = state.isSoundEnabled,
-                        enter = fadeIn(tween(180)) + expandVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ),
-                        exit = fadeOut(tween(140)) + shrinkVertically()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                item(key = "feedback_sound", contentType = "switch_slider") {
+                    SettingsGroupedCardSlice(position = GroupedCardPosition.TOP) {
+                        SettingsSwitchRow(
+                            icon = if (state.isSoundEnabled) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                            title = stringResource(R.string.feedback_sound_label),
+                            checked = state.isSoundEnabled,
+                            onToggle = onToggleSound,
+                            testTag = "settings_sound_switch"
+                        )
+
+                        AnimatedVisibility(
+                            visible = state.isSoundEnabled,
+                            enter = fadeIn(tween(180)) + expandVertically(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
+                            exit = fadeOut(tween(140)) + shrinkVertically()
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_sound_volume_title),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ) {
-                                    Text(
-                                        text = "${(state.soundVolume * 100f).roundToInt()}%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Slider(
-                                value = state.soundVolume,
-                                onValueChange = onChangeSoundVolume,
-                                onValueChangeFinished = onPreviewSoundVolume,
-                                valueRange = 0.05f..1.0f,
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("settings_sound_volume_slider")
-                            )
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.GraphicEq,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_sound_volume_title),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ) {
+                                        Text(
+                                            text = "${(state.soundVolume * 100f).roundToInt()}%",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Slider(
+                                    value = state.soundVolume,
+                                    onValueChange = onChangeSoundVolume,
+                                    onValueChangeFinished = onPreviewSoundVolume,
+                                    valueRange = 0.05f..1.0f,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_sound_volume_slider")
+                                )
+                            }
                         }
                     }
-
-                    SettingsCardDivider()
-
-                SettingsVibrationSection(
-                    isVibrationEnabled = state.isVibrationEnabled,
-                    vibrationExpanded = vibrationExpanded,
-                    hapticIntensity = state.hapticIntensity,
-                    hapticAccentEquals = state.hapticAccentEquals,
-                    onToggleVibration = onToggleVibration,
-                    onToggleVibrationExpanded = { onToggleVibrationExpanded(!vibrationExpanded) },
-                    onSelectHapticIntensity = onSelectHapticIntensity,
-                    onToggleHapticAccentEquals = onToggleHapticAccentEquals,
-                    onTestHaptic = onTestHaptic
-                )
                 }
+
+                item(key = "feedback_vibration", contentType = "expandable_switch") {
+                    SettingsGroupedCardSlice(
+                        position = GroupedCardPosition.BOTTOM,
+                        showTopDivider = true
+                    ) {
+                        SettingsVibrationSection(
+                            isVibrationEnabled = state.isVibrationEnabled,
+                            vibrationExpanded = vibrationExpanded,
+                            hapticIntensity = state.hapticIntensity,
+                            hapticAccentEquals = state.hapticAccentEquals,
+                            onToggleVibration = onToggleVibration,
+                            onToggleVibrationExpanded = remember(onToggleVibrationExpanded, vibrationExpanded) {
+                                { onToggleVibrationExpanded(!vibrationExpanded) }
+                            },
+                            onSelectHapticIntensity = onSelectHapticIntensity,
+                            onToggleHapticAccentEquals = onToggleHapticAccentEquals,
+                            onTestHaptic = onTestHaptic
+                        )
+                    }
                 }
 
                 // Compact Language Selector Card
-                item(key = "section_language") {
-                    SettingsLanguageSection(
-                        selectedLanguage = state.appLanguage,
-                        onSelectLanguage = onSelectAppLanguage
-                    )
-                }
-
-                // Unified Section 2: Appearance, Shape & Live Mockup (economical tabbed studio)
-                item(key = "section_design_layout") {
-                SettingsSectionCard(title = stringResource(R.string.settings_subsection_design_layout)) {
-                PanelLayoutPreviewCard(state = state)
-
-                SettingsCardDivider()
-
-                // Economical 2-tab Material 3 Expressive switcher directly below the live mockup
-                val designTab = state.settingsDesignTab.coerceIn(0, 1)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SettingsChoicePill(
-                            label = stringResource(R.string.settings_design_tab_appearance),
-                            icon = Icons.Rounded.Palette,
-                            selected = designTab == 0,
-                            onClick = { onSelectDesignTab(0) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "settings_design_tab_appearance"
-                        )
-                        SettingsChoicePill(
-                            label = stringResource(R.string.settings_design_tab_shape),
-                            icon = Icons.Rounded.RoundedCorner,
-                            selected = designTab == 1,
-                            onClick = { onSelectDesignTab(1) },
-                            modifier = Modifier.weight(1f),
-                            testTag = "settings_design_tab_shape"
+                item(key = "section_language", contentType = "language_card") {
+                    Box(modifier = Modifier.padding(top = 14.dp)) {
+                        SettingsLanguageSection(
+                            selectedLanguage = state.appLanguage,
+                            onSelectLanguage = onSelectAppLanguage
                         )
                     }
                 }
 
-                AnimatedContent(
-                    targetState = designTab,
-                    transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(130))
-                    },
-                    label = "design_layout_tab_content"
-                ) { activeTab ->
-                    if (activeTab == 0) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                // Unified Section 2: Appearance, Shape & Live Mockup (granular lazy slices)
+                item(key = "design_header", contentType = "section_header") {
+                    SettingsSectionHeader(
+                        title = stringResource(R.string.settings_subsection_design_layout)
+                    )
+                }
+
+                item(key = "design_preview", contentType = "layout_preview") {
+                    SettingsGroupedCardSlice(position = GroupedCardPosition.TOP) {
+                        PanelLayoutPreviewCard(state = layoutPreviewState)
+                    }
+                }
+
+                item(key = "design_tabs", contentType = "tab_bar") {
+                    SettingsGroupedCardSlice(
+                        position = GroupedCardPosition.MIDDLE,
+                        showTopDivider = true
+                    ) {
+                        val selectAppearanceTab = remember(onSelectDesignTab) { { onSelectDesignTab(0) } }
+                        val selectShapeTab = remember(onSelectDesignTab) { { onSelectDesignTab(1) } }
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SettingsChoicePill(
+                                    label = stringResource(R.string.settings_design_tab_appearance),
+                                    icon = Icons.Rounded.Palette,
+                                    selected = designTab == 0,
+                                    onClick = selectAppearanceTab,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "settings_design_tab_appearance"
+                                )
+                                SettingsChoicePill(
+                                    label = stringResource(R.string.settings_design_tab_shape),
+                                    icon = Icons.Rounded.RoundedCorner,
+                                    selected = designTab == 1,
+                                    onClick = selectShapeTab,
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "settings_design_tab_shape"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (designTab == 0) {
+                    item(key = "design_theme_mode", contentType = "choice_row") {
+                        SettingsGroupedCardSlice(position = GroupedCardPosition.MIDDLE) {
+                            val selectDark = remember(onSelectThemeMode) { { onSelectThemeMode(ThemeMode.DARK) } }
+                            val selectLight = remember(onSelectThemeMode) { { onSelectThemeMode(ThemeMode.LIGHT) } }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -642,7 +681,7 @@ fun SettingsBottomSheet(
                                         label = stringResource(R.string.theme_dark),
                                         icon = Icons.Rounded.DarkMode,
                                         selected = state.themeMode == ThemeMode.DARK,
-                                        onClick = { onSelectThemeMode(ThemeMode.DARK) },
+                                        onClick = selectDark,
                                         modifier = Modifier.weight(1f),
                                         testTag = "settings_theme_dark"
                                     )
@@ -650,22 +689,31 @@ fun SettingsBottomSheet(
                                         label = stringResource(R.string.theme_light),
                                         icon = Icons.Rounded.LightMode,
                                         selected = state.themeMode == ThemeMode.LIGHT,
-                                        onClick = { onSelectThemeMode(ThemeMode.LIGHT) },
+                                        onClick = selectLight,
                                         modifier = Modifier.weight(1f),
                                         testTag = "settings_theme_light"
                                     )
                                 }
                             }
+                        }
+                    }
 
-                            SettingsCardDivider()
-
+                    item(key = "design_dynamic_color", contentType = "expandable_switch") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.MIDDLE,
+                            showTopDivider = true
+                        ) {
                             SettingsDynamicColorSection(
                                 useDynamicColor = state.useDynamicColor,
                                 dynamicColorExpanded = dynamicColorExpanded,
                                 dynamicColorSource = state.dynamicColorSource,
                                 dynamicColorVibrancy = state.dynamicColorVibrancy,
-                                onToggleDynamicColor = { onToggleDynamicColor(!state.useDynamicColor) },
-                                onToggleDynamicColorExpanded = { onToggleDynamicColorExpanded(!dynamicColorExpanded) },
+                                onToggleDynamicColor = remember(onToggleDynamicColor, state.useDynamicColor) {
+                                    { onToggleDynamicColor(!state.useDynamicColor) }
+                                },
+                                onToggleDynamicColorExpanded = remember(onToggleDynamicColorExpanded, dynamicColorExpanded) {
+                                    { onToggleDynamicColorExpanded(!dynamicColorExpanded) }
+                                },
                                 onSelectDynamicColorSource = onSelectDynamicColorSource,
                                 onSelectDynamicColorVibrancy = onSelectDynamicColorVibrancy
                             )
@@ -685,9 +733,26 @@ fun SettingsBottomSheet(
                                     onSelectAccentArgb = onSelectCustomAccentArgb
                                 )
                             }
+                        }
+                    }
 
-                            SettingsCardDivider()
-
+                    item(key = "design_color_tints", contentType = "choice_grid") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.MIDDLE,
+                            showTopDivider = true
+                        ) {
+                            val toggleDigits = remember(onToggleColorTintDigits, state.colorTintDigits) {
+                                { onToggleColorTintDigits(!state.colorTintDigits) }
+                            }
+                            val toggleOps = remember(onToggleColorTintOperators, state.colorTintOperators) {
+                                { onToggleColorTintOperators(!state.colorTintOperators) }
+                            }
+                            val toggleUtils = remember(onToggleColorTintUtilities, state.colorTintUtilities) {
+                                { onToggleColorTintUtilities(!state.colorTintUtilities) }
+                            }
+                            val toggleFx = remember(onToggleColorTintFx, state.colorTintFx) {
+                                { onToggleColorTintFx(!state.colorTintFx) }
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -707,7 +772,7 @@ fun SettingsBottomSheet(
                                         label = stringResource(R.string.settings_color_buttons_digits),
                                         icon = if (state.colorTintDigits) Icons.Rounded.CheckCircle else Icons.Rounded.Dialpad,
                                         selected = state.colorTintDigits,
-                                        onClick = { onToggleColorTintDigits(!state.colorTintDigits) },
+                                        onClick = toggleDigits,
                                         modifier = Modifier.weight(1f),
                                         testTag = "settings_color_tint_digits"
                                     )
@@ -715,7 +780,7 @@ fun SettingsBottomSheet(
                                         label = stringResource(R.string.settings_color_buttons_operators),
                                         icon = if (state.colorTintOperators) Icons.Rounded.CheckCircle else Icons.Rounded.Calculate,
                                         selected = state.colorTintOperators,
-                                        onClick = { onToggleColorTintOperators(!state.colorTintOperators) },
+                                        onClick = toggleOps,
                                         modifier = Modifier.weight(1f),
                                         testTag = "settings_color_tint_operators"
                                     )
@@ -728,7 +793,7 @@ fun SettingsBottomSheet(
                                         label = stringResource(R.string.settings_color_buttons_utilities),
                                         icon = if (state.colorTintUtilities) Icons.Rounded.CheckCircle else Icons.Rounded.Backspace,
                                         selected = state.colorTintUtilities,
-                                        onClick = { onToggleColorTintUtilities(!state.colorTintUtilities) },
+                                        onClick = toggleUtils,
                                         modifier = Modifier.weight(1f),
                                         testTag = "settings_color_tint_utilities"
                                     )
@@ -736,26 +801,45 @@ fun SettingsBottomSheet(
                                         label = stringResource(R.string.settings_color_buttons_fx),
                                         icon = if (state.colorTintFx) Icons.Rounded.CheckCircle else Icons.Rounded.Functions,
                                         selected = state.colorTintFx,
-                                        onClick = { onToggleColorTintFx(!state.colorTintFx) },
+                                        onClick = toggleFx,
                                         modifier = Modifier.weight(1f),
                                         testTag = "settings_color_tint_fx"
                                     )
                                 }
                             }
+                        }
+                    }
 
-                            SettingsCardDivider()
-
+                    item(key = "design_live_preview", contentType = "switch_row") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.BOTTOM,
+                            showTopDivider = true
+                        ) {
                             SettingsSwitchRow(
                                 icon = Icons.Rounded.Visibility,
                                 title = stringResource(R.string.settings_live_preview_title),
                                 subtitle = stringResource(R.string.settings_live_preview_subtitle),
                                 checked = state.showLivePreview,
-                                onToggle = { onToggleLivePreview(!state.showLivePreview) },
+                                onToggle = remember(onToggleLivePreview, state.showLivePreview) {
+                                    { onToggleLivePreview(!state.showLivePreview) }
+                                },
                                 testTag = "settings_live_preview_switch"
                             )
                         }
-                    } else {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                    }
+                } else {
+                    item(key = "design_button_shape", contentType = "choice_row") {
+                        SettingsGroupedCardSlice(position = GroupedCardPosition.MIDDLE) {
+                            val pillLabel = stringResource(R.string.settings_shape_pill)
+                            val squircleLabel = stringResource(R.string.settings_shape_squircle)
+                            val sharpLabel = stringResource(R.string.settings_shape_sharp)
+                            val shapeOptions = remember(pillLabel, squircleLabel, sharpLabel) {
+                                listOf(
+                                    Triple(ButtonShapeStyle.PILL, pillLabel, Icons.Rounded.Circle),
+                                    Triple(ButtonShapeStyle.SQUIRCLE, squircleLabel, Icons.Rounded.RoundedCorner),
+                                    Triple(ButtonShapeStyle.SHARP, sharpLabel, Icons.Rounded.CropSquare)
+                                )
+                            }
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -782,26 +866,28 @@ fun SettingsBottomSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val shapeOptions = listOf(
-                                        Triple(ButtonShapeStyle.PILL, stringResource(R.string.settings_shape_pill), Icons.Rounded.Circle),
-                                        Triple(ButtonShapeStyle.SQUIRCLE, stringResource(R.string.settings_shape_squircle), Icons.Rounded.RoundedCorner),
-                                        Triple(ButtonShapeStyle.SHARP, stringResource(R.string.settings_shape_sharp), Icons.Rounded.CropSquare)
-                                    )
                                     shapeOptions.forEach { (style, label, icon) ->
                                         SettingsChoicePill(
                                             label = label,
                                             icon = icon,
                                             selected = state.buttonShapeStyle == style,
-                                            onClick = { onSelectButtonShape(style) },
+                                            onClick = remember(onSelectButtonShape, style) {
+                                                { onSelectButtonShape(style) }
+                                            },
                                             modifier = Modifier.weight(1f),
                                             testTag = "settings_button_shape_${style.name.lowercase()}"
                                         )
                                     }
                                 }
                             }
+                        }
+                    }
 
-                            SettingsCardDivider()
-
+                    item(key = "design_keypad_scale", contentType = "slider_row") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.MIDDLE,
+                            showTopDivider = true
+                        ) {
                             SettingsScaleSliderRow(
                                 icon = Icons.Rounded.ViewModule,
                                 title = stringResource(R.string.settings_keypad_size_title),
@@ -810,9 +896,14 @@ fun SettingsBottomSheet(
                                 onValueChange = onChangeKeypadScale,
                                 testTag = "settings_keypad_scale_slider"
                             )
+                        }
+                    }
 
-                            SettingsCardDivider()
-
+                    item(key = "design_fx_scale", contentType = "slider_row") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.BOTTOM,
+                            showTopDivider = true
+                        ) {
                             SettingsScaleSliderRow(
                                 icon = Icons.Rounded.Functions,
                                 title = stringResource(R.string.settings_fx_size_title),
@@ -824,502 +915,600 @@ fun SettingsBottomSheet(
                         }
                     }
                 }
-                }
-                }
 
                 // Hub Subsection B: Key Backlight & Display Glow Variations
-                item(key = "section_glow_display") {
-                SettingsSectionCard(title = stringResource(R.string.settings_subsection_glow_display)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Flare,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_glow_target_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val glowTargetOptions = listOf(
-                            Triple(GlowTarget.ACCENT_KEYS, stringResource(R.string.settings_glow_target_accents), Icons.Rounded.Flare),
-                            Triple(GlowTarget.ALL_KEYS, stringResource(R.string.settings_glow_target_all), Icons.Rounded.AutoAwesome),
-                            Triple(GlowTarget.OFF, stringResource(R.string.settings_glow_target_off), Icons.Rounded.VisibilityOff)
-                        )
-                        glowTargetOptions.forEach { (target, label, icon) ->
-                            SettingsChoicePill(
-                                label = label,
-                                icon = icon,
-                                selected = state.glowTarget == target,
-                                onClick = { onSelectGlowTarget(target) },
-                                modifier = Modifier.weight(1f),
-                                testTag = "settings_glow_target_${target.name.lowercase()}"
+                item(key = "glow_header", contentType = "section_header") {
+                    SettingsSectionHeader(
+                        title = stringResource(R.string.settings_subsection_glow_display)
+                    )
+                }
+
+                item(key = "glow_keys", contentType = "choice_slider") {
+                    SettingsGroupedCardSlice(position = GroupedCardPosition.TOP) {
+                        val accentsLabel = stringResource(R.string.settings_glow_target_accents)
+                        val allLabel = stringResource(R.string.settings_glow_target_all)
+                        val offLabel = stringResource(R.string.settings_glow_target_off)
+                        val glowTargetOptions = remember(accentsLabel, allLabel, offLabel) {
+                            listOf(
+                                Triple(GlowTarget.ACCENT_KEYS, accentsLabel, Icons.Rounded.Flare),
+                                Triple(GlowTarget.ALL_KEYS, allLabel, Icons.Rounded.AutoAwesome),
+                                Triple(GlowTarget.OFF, offLabel, Icons.Rounded.VisibilityOff)
                             )
                         }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = state.glowTarget != GlowTarget.OFF,
-                    enter = fadeIn(tween(180)) + expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ),
-                    exit = fadeOut(tween(140)) + shrinkVertically()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsCardDivider()
-
-                        SettingsScaleSliderRow(
-                            icon = Icons.Rounded.Height,
-                            title = stringResource(R.string.settings_glow_intensity_title),
-                            value = state.glowIntensity,
-                            valueRange = 0.35f..1.65f,
-                            onValueChange = onChangeGlowIntensity,
-                            testTag = "settings_glow_intensity_slider"
-                        )
-                    }
-                }
-
-                SettingsCardDivider()
-
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = stringResource(R.string.settings_ambient_glow_title),
-                    subtitle = stringResource(R.string.settings_ambient_glow_subtitle),
-                    checked = state.ambientDisplayGlow,
-                    onToggle = { onToggleAmbientDisplayGlow(!state.ambientDisplayGlow) },
-                    testTag = "settings_ambient_glow_switch"
-                )
-
-                AnimatedVisibility(
-                    visible = state.ambientDisplayGlow,
-                    enter = fadeIn(tween(180)) + expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ),
-                    exit = fadeOut(tween(140)) + shrinkVertically()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        SettingsCardDivider()
-
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.settings_display_glow_style_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Flare,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_glow_target_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                SettingsChoicePill(
-                                    label = stringResource(R.string.settings_display_glow_aurora),
-                                    icon = Icons.Rounded.AutoAwesome,
-                                    selected = state.displayGlowStyle == DisplayGlowStyle.AURORA,
-                                    onClick = { onSelectDisplayGlowStyle(DisplayGlowStyle.AURORA) },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "settings_display_glow_aurora"
-                                )
-                                SettingsChoicePill(
-                                    label = stringResource(R.string.settings_display_glow_neon_frame),
-                                    icon = Icons.Rounded.CropFree,
-                                    selected = state.displayGlowStyle == DisplayGlowStyle.NEON_FRAME,
-                                    onClick = { onSelectDisplayGlowStyle(DisplayGlowStyle.NEON_FRAME) },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "settings_display_glow_neon_frame"
-                                )
-                                SettingsChoicePill(
-                                    label = stringResource(R.string.settings_display_glow_horizon),
-                                    icon = Icons.Rounded.Gradient,
-                                    selected = state.displayGlowStyle == DisplayGlowStyle.BOTTOM_HORIZON,
-                                    onClick = { onSelectDisplayGlowStyle(DisplayGlowStyle.BOTTOM_HORIZON) },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "settings_display_glow_bottom_horizon"
-                                )
+                                glowTargetOptions.forEach { (target, label, icon) ->
+                                    SettingsChoicePill(
+                                        label = label,
+                                        icon = icon,
+                                        selected = state.glowTarget == target,
+                                        onClick = remember(onSelectGlowTarget, target) {
+                                            { onSelectGlowTarget(target) }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "settings_glow_target_${target.name.lowercase()}"
+                                    )
+                                }
                             }
                         }
 
-                        SettingsCardDivider()
+                        AnimatedVisibility(
+                            visible = state.glowTarget != GlowTarget.OFF,
+                            enter = fadeIn(tween(180)) + expandVertically(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
+                            exit = fadeOut(tween(140)) + shrinkVertically()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                SettingsCardDivider()
 
-                        SettingsScaleSliderRow(
-                            icon = Icons.Rounded.Flare,
-                            title = stringResource(R.string.settings_display_glow_intensity_title),
-                            value = state.displayGlowIntensity,
-                            valueRange = 0.40f..2.0f,
-                            onValueChange = onChangeDisplayGlowIntensity,
-                            testTag = "settings_display_glow_intensity_slider"
-                        )
+                                SettingsScaleSliderRow(
+                                    icon = Icons.Rounded.Height,
+                                    title = stringResource(R.string.settings_glow_intensity_title),
+                                    value = state.glowIntensity,
+                                    valueRange = 0.35f..1.65f,
+                                    onValueChange = onChangeGlowIntensity,
+                                    testTag = "settings_glow_intensity_slider"
+                                )
+                            }
+                        }
+                    }
+                }
 
-                        SettingsCardDivider()
-
-                        DisplayGlowColorEditor(
-                            title = stringResource(R.string.settings_display_glow_color_title),
-                            selectedPreset = state.displayGlowColorPreset,
-                            customArgb = state.displayGlowCustomArgb,
-                            onSelectPreset = onSelectDisplayGlowColorPreset,
-                            onSelectCustomArgb = onSelectDisplayGlowCustomArgb,
-                            testTagPrefix = "settings_display_glow_color"
+                item(key = "glow_ambient_toggle", contentType = "switch_row") {
+                    SettingsGroupedCardSlice(
+                        position = if (state.ambientDisplayGlow) {
+                            GroupedCardPosition.MIDDLE
+                        } else {
+                            GroupedCardPosition.BOTTOM
+                        },
+                        showTopDivider = true
+                    ) {
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = stringResource(R.string.settings_ambient_glow_title),
+                            subtitle = stringResource(R.string.settings_ambient_glow_subtitle),
+                            checked = state.ambientDisplayGlow,
+                            onToggle = remember(onToggleAmbientDisplayGlow, state.ambientDisplayGlow) {
+                                { onToggleAmbientDisplayGlow(!state.ambientDisplayGlow) }
+                            },
+                            testTag = "settings_ambient_glow_switch"
                         )
                     }
                 }
-                }
+
+                if (state.ambientDisplayGlow) {
+                    item(key = "glow_ambient_style", contentType = "choice_row") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.MIDDLE,
+                            showTopDivider = true
+                        ) {
+                            val auroraLabel = stringResource(R.string.settings_display_glow_aurora)
+                            val neonLabel = stringResource(R.string.settings_display_glow_neon_frame)
+                            val horizonLabel = stringResource(R.string.settings_display_glow_horizon)
+                            val displayGlowStyleOptions = remember(auroraLabel, neonLabel, horizonLabel) {
+                                listOf(
+                                    Triple(DisplayGlowStyle.AURORA, auroraLabel, Icons.Rounded.AutoAwesome),
+                                    Triple(DisplayGlowStyle.NEON_FRAME, neonLabel, Icons.Rounded.CropFree),
+                                    Triple(DisplayGlowStyle.BOTTOM_HORIZON, horizonLabel, Icons.Rounded.Gradient)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_display_glow_style_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    displayGlowStyleOptions.forEach { (glowStyle, label, icon) ->
+                                        SettingsChoicePill(
+                                            label = label,
+                                            icon = icon,
+                                            selected = state.displayGlowStyle == glowStyle,
+                                            onClick = remember(onSelectDisplayGlowStyle, glowStyle) {
+                                                { onSelectDisplayGlowStyle(glowStyle) }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "settings_display_glow_${glowStyle.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "glow_ambient_intensity", contentType = "slider_row") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.MIDDLE,
+                            showTopDivider = true
+                        ) {
+                            SettingsScaleSliderRow(
+                                icon = Icons.Rounded.Flare,
+                                title = stringResource(R.string.settings_display_glow_intensity_title),
+                                value = state.displayGlowIntensity,
+                                valueRange = 0.40f..2.0f,
+                                onValueChange = onChangeDisplayGlowIntensity,
+                                testTag = "settings_display_glow_intensity_slider"
+                            )
+                        }
+                    }
+
+                    item(key = "glow_ambient_color", contentType = "color_picker") {
+                        SettingsGroupedCardSlice(
+                            position = GroupedCardPosition.BOTTOM,
+                            showTopDivider = true
+                        ) {
+                            DisplayGlowColorEditor(
+                                title = stringResource(R.string.settings_display_glow_color_title),
+                                selectedPreset = state.displayGlowColorPreset,
+                                customArgb = state.displayGlowCustomArgb,
+                                onSelectPreset = onSelectDisplayGlowColorPreset,
+                                onSelectCustomArgb = onSelectDisplayGlowCustomArgb,
+                                testTagPrefix = "settings_display_glow_color"
+                            )
+                        }
+                    }
                 }
 
                 // Hub Subsection C: Animations & Effects
-                item(key = "section_animations") {
-                SettingsSectionCard(title = stringResource(R.string.settings_subsection_animations)) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                item(key = "anim_header", contentType = "section_header") {
+                    SettingsSectionHeader(
+                        title = stringResource(R.string.settings_subsection_animations)
+                    )
+                }
+
+                item(key = "anim_result_grid", contentType = "anim_tile_grid") {
+                    SettingsGroupedCardSlice(position = GroupedCardPosition.TOP) {
+                        val slideLabel = stringResource(R.string.settings_result_anim_slide)
+                        val popLabel = stringResource(R.string.settings_result_anim_pop)
+                        val shimmerLabel = stringResource(R.string.settings_result_anim_shimmer)
+                        val focusLabel = stringResource(R.string.settings_result_anim_focus)
+                        val glideLabel = stringResource(R.string.settings_result_anim_glide)
+                        val flipLabel = stringResource(R.string.settings_result_anim_flip)
+                        val resultAnimRow1 = remember(slideLabel, popLabel, shimmerLabel) {
+                            listOf(
+                                ResultAnimStyle.SLIDE_UP to slideLabel,
+                                ResultAnimStyle.ELASTIC_POP to popLabel,
+                                ResultAnimStyle.SHIMMER_SWEEP to shimmerLabel
+                            )
+                        }
+                        val resultAnimRow2 = remember(focusLabel, glideLabel, flipLabel) {
+                            listOf(
+                                ResultAnimStyle.ZOOM_FOCUS to focusLabel,
+                                ResultAnimStyle.GLIDE_RIGHT to glideLabel,
+                                ResultAnimStyle.FLIP_REVEAL to flipLabel
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .padding(top = 12.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoFixHigh,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.settings_result_anim_title),
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                resultAnimRow1.forEach { (style, label) ->
+                                    ResultAnimOptionTile(
+                                        style = style,
+                                        label = label,
+                                        selected = state.resultAnimStyle == style,
+                                        onClick = remember(onSelectResultAnimStyle, style) {
+                                            { onSelectResultAnimStyle(style) }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "settings_result_anim_${style.name.lowercase()}"
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                resultAnimRow2.forEach { (style, label) ->
+                                    ResultAnimOptionTile(
+                                        style = style,
+                                        label = label,
+                                        selected = state.resultAnimStyle == style,
+                                        onClick = remember(onSelectResultAnimStyle, style) {
+                                            { onSelectResultAnimStyle(style) }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "settings_result_anim_${style.name.lowercase()}"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "anim_result_preview", contentType = "anim_preview_stage") {
+                    SettingsGroupedCardSlice(position = GroupedCardPosition.MIDDLE) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                                .padding(top = 4.dp, bottom = 12.dp)
+                        ) {
+                            ResultAnimPreviewStage(style = state.resultAnimStyle)
+                        }
+                    }
+                }
+
+                item(key = "anim_sparks_toggle", contentType = "switch_row") {
+                    SettingsGroupedCardSlice(
+                        position = GroupedCardPosition.MIDDLE,
+                        showTopDivider = true
+                    ) {
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.TouchApp,
+                            title = stringResource(R.string.settings_press_sparks_title),
+                            subtitle = stringResource(R.string.settings_press_sparks_subtitle),
+                            checked = state.pressSparksEnabled,
+                            onToggle = remember(onTogglePressSparks, state.pressSparksEnabled) {
+                                { onTogglePressSparks(!state.pressSparksEnabled) }
+                            },
+                            testTag = "settings_press_sparks_switch"
+                        )
+                    }
+                }
+
+                if (state.pressSparksEnabled) {
+                    item(key = "anim_sparks_grid", contentType = "anim_tile_grid") {
+                        SettingsGroupedCardSlice(position = GroupedCardPosition.MIDDLE) {
+                            val haloLabel = stringResource(R.string.settings_press_sparks_halo)
+                            val petalLabel = stringResource(R.string.settings_press_sparks_petal)
+                            val waveLabel = stringResource(R.string.settings_press_sparks_wave)
+                            val capsulesLabel = stringResource(R.string.settings_press_sparks_capsules)
+                            val cloverLabel = stringResource(R.string.settings_press_sparks_clover)
+                            val prismLabel = stringResource(R.string.settings_press_sparks_prism)
+                            val row1 = remember(haloLabel, petalLabel, waveLabel) {
+                                listOf(
+                                    ExpressiveTouchStyle.TONAL_HALO to haloLabel,
+                                    ExpressiveTouchStyle.FLOWER_MORPH to petalLabel,
+                                    ExpressiveTouchStyle.SPRING_WAVE to waveLabel
+                                )
+                            }
+                            val row2 = remember(capsulesLabel, cloverLabel, prismLabel) {
+                                listOf(
+                                    ExpressiveTouchStyle.CAPSULE_BURST to capsulesLabel,
+                                    ExpressiveTouchStyle.CLOVER_BLOOM to cloverLabel,
+                                    ExpressiveTouchStyle.PRISM_SHIMMER to prismLabel
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                                    .padding(bottom = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_press_sparks_style_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row1.forEach { (style, label) ->
+                                        ExpressiveEffectOptionTile(
+                                            style = style,
+                                            label = label,
+                                            selected = state.expressiveTouchStyle == style,
+                                            onClick = remember(onSelectExpressiveTouchStyle, style) {
+                                                { onSelectExpressiveTouchStyle(style) }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "settings_press_spark_${style.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    row2.forEach { (style, label) ->
+                                        ExpressiveEffectOptionTile(
+                                            style = style,
+                                            label = label,
+                                            selected = state.expressiveTouchStyle == style,
+                                            onClick = remember(onSelectExpressiveTouchStyle, style) {
+                                                { onSelectExpressiveTouchStyle(style) }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                            testTag = "settings_press_spark_${style.name.lowercase()}"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "anim_sparks_preview", contentType = "touch_preview_stage") {
+                        SettingsGroupedCardSlice(position = GroupedCardPosition.MIDDLE) {
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp)
+                                    .padding(bottom = 12.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoFixHigh,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            Text(
-                                text = stringResource(R.string.settings_result_anim_title),
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    val resultAnimRow1 = listOf(
-                        ResultAnimStyle.SLIDE_UP to stringResource(R.string.settings_result_anim_slide),
-                        ResultAnimStyle.ELASTIC_POP to stringResource(R.string.settings_result_anim_pop),
-                        ResultAnimStyle.SHIMMER_SWEEP to stringResource(R.string.settings_result_anim_shimmer)
-                    )
-                    val resultAnimRow2 = listOf(
-                        ResultAnimStyle.ZOOM_FOCUS to stringResource(R.string.settings_result_anim_focus),
-                        ResultAnimStyle.GLIDE_RIGHT to stringResource(R.string.settings_result_anim_glide),
-                        ResultAnimStyle.FLIP_REVEAL to stringResource(R.string.settings_result_anim_flip)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        resultAnimRow1.forEach { (style, label) ->
-                            ResultAnimOptionTile(
-                                style = style,
-                                label = label,
-                                selected = state.resultAnimStyle == style,
-                                onClick = { onSelectResultAnimStyle(style) },
-                                modifier = Modifier.weight(1f),
-                                testTag = "settings_result_anim_${style.name.lowercase()}"
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        resultAnimRow2.forEach { (style, label) ->
-                            ResultAnimOptionTile(
-                                style = style,
-                                label = label,
-                                selected = state.resultAnimStyle == style,
-                                onClick = { onSelectResultAnimStyle(style) },
-                                modifier = Modifier.weight(1f),
-                                testTag = "settings_result_anim_${style.name.lowercase()}"
-                            )
-                        }
-                    }
-
-                    ResultAnimPreviewStage(style = state.resultAnimStyle)
-                }
-
-                SettingsCardDivider()
-
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.TouchApp,
-                    title = stringResource(R.string.settings_press_sparks_title),
-                    subtitle = stringResource(R.string.settings_press_sparks_subtitle),
-                    checked = state.pressSparksEnabled,
-                    onToggle = { onTogglePressSparks(!state.pressSparksEnabled) },
-                    testTag = "settings_press_sparks_switch"
-                )
-
-                AnimatedVisibility(
-                    visible = state.pressSparksEnabled,
-                    enter = fadeIn(tween(180)) + expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    ),
-                    exit = fadeOut(tween(140)) + shrinkVertically()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(bottom = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.settings_press_sparks_style_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        val row1 = listOf(
-                            ExpressiveTouchStyle.TONAL_HALO to stringResource(R.string.settings_press_sparks_halo),
-                            ExpressiveTouchStyle.FLOWER_MORPH to stringResource(R.string.settings_press_sparks_petal),
-                            ExpressiveTouchStyle.SPRING_WAVE to stringResource(R.string.settings_press_sparks_wave)
-                        )
-                        val row2 = listOf(
-                            ExpressiveTouchStyle.CAPSULE_BURST to stringResource(R.string.settings_press_sparks_capsules),
-                            ExpressiveTouchStyle.CLOVER_BLOOM to stringResource(R.string.settings_press_sparks_clover),
-                            ExpressiveTouchStyle.PRISM_SHIMMER to stringResource(R.string.settings_press_sparks_prism)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row1.forEach { (style, label) ->
-                                ExpressiveEffectOptionTile(
-                                    style = style,
-                                    label = label,
-                                    selected = state.expressiveTouchStyle == style,
-                                    onClick = { onSelectExpressiveTouchStyle(style) },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "settings_press_spark_${style.name.lowercase()}"
+                                ExpressiveTouchPreviewStage(
+                                    buttonShapeStyle = state.buttonShapeStyle,
+                                    glowColorPreset = state.glowColorPreset,
+                                    glowTarget = state.glowTarget,
+                                    glowIntensity = state.glowIntensity,
+                                    colorTintDigits = state.colorTintDigits,
+                                    keyPressEffect = state.keyPressEffect,
+                                    expressiveTouchStyle = state.expressiveTouchStyle
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row2.forEach { (style, label) ->
-                                ExpressiveEffectOptionTile(
-                                    style = style,
-                                    label = label,
-                                    selected = state.expressiveTouchStyle == style,
-                                    onClick = { onSelectExpressiveTouchStyle(style) },
-                                    modifier = Modifier.weight(1f),
-                                    testTag = "settings_press_spark_${style.name.lowercase()}"
-                                )
-                            }
-                        }
-
-                        ExpressiveTouchPreviewStage(state = state)
                     }
                 }
 
-                SettingsCardDivider()
-
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.Flare,
-                    title = stringResource(R.string.settings_glow_breathing_title),
-                    subtitle = stringResource(R.string.settings_glow_breathing_subtitle),
-                    checked = state.glowBreathingEnabled,
-                    onToggle = { onToggleGlowBreathing(!state.glowBreathingEnabled) },
-                    testTag = "settings_glow_breathing_switch"
-                )
-                }
+                item(key = "anim_breathing", contentType = "switch_row") {
+                    SettingsGroupedCardSlice(
+                        position = GroupedCardPosition.BOTTOM,
+                        showTopDivider = true
+                    ) {
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.Flare,
+                            title = stringResource(R.string.settings_glow_breathing_title),
+                            subtitle = stringResource(R.string.settings_glow_breathing_subtitle),
+                            checked = state.glowBreathingEnabled,
+                            onToggle = remember(onToggleGlowBreathing, state.glowBreathingEnabled) {
+                                { onToggleGlowBreathing(!state.glowBreathingEnabled) }
+                            },
+                            testTag = "settings_glow_breathing_switch"
+                        )
+                    }
                 }
 
                 // Animated Reset Pill
-                item(key = "section_reset") {
-                val resetInteraction = remember { MutableInteractionSource() }
-                val resetPressed by resetInteraction.collectIsPressedAsState()
-                val resetCorner by animateDpAsState(
-                    targetValue = if (resetPressed) 13.dp else 23.dp,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "reset_pill_corner"
-                )
-                val resetScale by animateFloatAsState(
-                    targetValue = if (resetPressed) 0.95f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "reset_pill_press_scale"
-                )
-                val resetBg by animateColorAsState(
-                    targetValue = if (justReset) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    animationSpec = tween(220),
-                    label = "reset_pill_bg"
-                )
-                val confirmedResetFg = if (MaterialTheme.colorScheme.primary.luminance() > 0.46f) {
-                    Color(0xFF14161D)
-                } else {
-                    Color.White
-                }
-                val resetFg by animateColorAsState(
-                    targetValue = if (justReset) {
-                        confirmedResetFg
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    animationSpec = tween(220),
-                    label = "reset_pill_fg"
-                )
-                val resetShape = RoundedCornerShape(resetCorner)
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(bottom = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = resetShape,
-                        color = resetBg,
-                        border = BorderStroke(
-                            width = if (justReset) 1.5.dp else 1.2.dp,
-                            color = if (justReset) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
-                            }
+                item(key = "section_reset", contentType = "reset_button") {
+                    val resetInteraction = remember { MutableInteractionSource() }
+                    val resetPressed by resetInteraction.collectIsPressedAsState()
+                    val resetCornerState = animateDpAsState(
+                        targetValue = if (resetPressed) 13.dp else 23.dp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
                         ),
+                        label = "reset_pill_corner"
+                    )
+                    val resetScaleState = animateFloatAsState(
+                        targetValue = if (resetPressed) 0.95f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "reset_pill_press_scale"
+                    )
+                    val resetBgState = animateColorAsState(
+                        targetValue = if (justReset) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        animationSpec = tween(220),
+                        label = "reset_pill_bg"
+                    )
+                    val confirmedResetFg = if (MaterialTheme.colorScheme.primary.luminance() > 0.46f) {
+                        Color(0xFF14161D)
+                    } else {
+                        Color.White
+                    }
+                    val resetFg by animateColorAsState(
+                        targetValue = if (justReset) {
+                            confirmedResetFg
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        animationSpec = tween(220),
+                        label = "reset_pill_fg"
+                    )
+                    val resetShape = rememberDynamicRoundedShape(resetCornerState)
+                    val resetBorderColor = if (justReset) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+                    }
+                    val resetBorderWidth = if (justReset) 1.5.dp else 1.2.dp
+
+                    Box(
                         modifier = Modifier
-                            .height(46.dp)
-                            .minimumInteractiveComponentSize()
-                            .graphicsLayer {
-                                scaleX = resetScale
-                                scaleY = resetScale
-                            }
-                            .clip(resetShape)
-                            .clickable(
-                                interactionSource = resetInteraction,
-                                indication = androidx.compose.material3.ripple()
-                            ) {
-                                onResetDefaults()
-                                scope.launch {
-                                    justReset = true
-                                    launch {
-                                        val start = resetSpin.value
-                                        resetSpin.animateTo(
-                                            targetValue = start - 360f,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.65f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
-                                    }
-                                    launch {
-                                        resetCardPulse.animateTo(
-                                            0.985f,
-                                            tween(95, easing = CubicBezierEasing(0.2f, 0f, 0.4f, 1f))
-                                        )
-                                        resetCardPulse.animateTo(
-                                            1f,
-                                            spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium
-                                            )
-                                        )
-                                    }
-                                    delay(950L)
-                                    justReset = false
-                                }
-                            }
-                            .testTag("settings_reset_defaults_button")
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(top = 14.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(46.dp)
+                                .minimumInteractiveComponentSize()
+                                .graphicsLayer {
+                                    val s = resetScaleState.value
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .clip(resetShape)
+                                .drawBehind { drawRect(resetBgState.value) }
+                                .border(resetBorderWidth, resetBorderColor, resetShape)
+                                .clickable(
+                                    interactionSource = resetInteraction,
+                                    indication = androidx.compose.material3.ripple()
+                                ) {
+                                    onResetDefaults()
+                                    scope.launch {
+                                        justReset = true
+                                        launch {
+                                            val start = resetSpin.value
+                                            resetSpin.animateTo(
+                                                targetValue = start - 360f,
+                                                animationSpec = spring(
+                                                    dampingRatio = 0.65f,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
+                                        launch {
+                                            resetCardPulse.animateTo(
+                                                0.985f,
+                                                tween(95, easing = CubicBezierEasing(0.2f, 0f, 0.4f, 1f))
+                                            )
+                                            resetCardPulse.animateTo(
+                                                1f,
+                                                spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium
+                                                )
+                                            )
+                                        }
+                                        delay(950L)
+                                        justReset = false
+                                    }
+                                }
+                                .testTag("settings_reset_defaults_button")
                         ) {
-                            AnimatedContent(
-                                targetState = justReset,
-                                transitionSpec = {
-                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.6f)) togetherWith
-                                        (fadeOut(tween(120)) + scaleOut(targetScale = 0.6f))
-                                },
-                                label = "reset_icon_state"
-                            ) { resetConfirmed ->
-                                if (resetConfirmed) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = resetFg,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Rounded.RestartAlt,
-                                        contentDescription = null,
-                                        tint = resetFg,
-                                        modifier = Modifier
-                                            .size(18.dp)
-                                            .graphicsLayer { rotationZ = resetSpin.value }
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AnimatedContent(
+                                    targetState = justReset,
+                                    transitionSpec = {
+                                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.6f)) togetherWith
+                                            (fadeOut(tween(120)) + scaleOut(targetScale = 0.6f))
+                                    },
+                                    label = "reset_icon_state"
+                                ) { resetConfirmed ->
+                                    if (resetConfirmed) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = resetFg,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestartAlt,
+                                            contentDescription = null,
+                                            tint = resetFg,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .graphicsLayer { rotationZ = resetSpin.value }
+                                        )
+                                    }
+                                }
+                                AnimatedContent(
+                                    targetState = justReset,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                    },
+                                    label = "reset_text_state"
+                                ) { resetConfirmed ->
+                                    Text(
+                                        text = stringResource(
+                                            if (resetConfirmed) R.string.settings_reset_done else R.string.settings_reset_defaults
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = resetFg
                                     )
                                 }
-                            }
-                            AnimatedContent(
-                                targetState = justReset,
-                                transitionSpec = {
-                                    fadeIn(tween(180)) togetherWith fadeOut(tween(120))
-                                },
-                                label = "reset_text_state"
-                            ) { resetConfirmed ->
-                                Text(
-                                    text = stringResource(
-                                        if (resetConfirmed) R.string.settings_reset_done else R.string.settings_reset_defaults
-                                    ),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                    color = resetFg
-                                )
                             }
                         }
                     }
-                }
                 }
             }
         }
@@ -1347,13 +1536,8 @@ private fun CustomAccentColorEditor(
     val hexLabel = remember(selectedAccentArgb) {
         String.format("#%06X", selectedAccentArgb and 0xFFFFFFL)
     }
-
-    ExpressiveColorPickerBlock(
-        title = stringResource(R.string.settings_custom_color_title),
-        badgeText = hexLabel,
-        badgePrimaryColor = activeColor,
-        badgeSecondaryColor = activeColor,
-        recommendedEntries = ACCENT_PRESETS.map { presetArgb ->
+    val recommendedEntries = remember(customExpanded, selectedAccentArgb, onSelectAccentArgb) {
+        ACCENT_PRESETS.map { presetArgb ->
             ColorSwatchItem(
                 key = presetArgb.toString(16),
                 color = Color(presetArgb.toInt()),
@@ -1364,18 +1548,30 @@ private fun CustomAccentColorEditor(
                     onSelectAccentArgb(presetArgb)
                 }
             )
-        },
+        }
+    }
+    val onSelectCustom = remember { { customExpanded = true } }
+    val onSliderColorChanged = remember(onSelectAccentArgb) {
+        { argb: Long ->
+            customExpanded = true
+            onSelectAccentArgb(argb)
+        }
+    }
+
+    ExpressiveColorPickerBlock(
+        title = stringResource(R.string.settings_custom_color_title),
+        badgeText = hexLabel,
+        badgePrimaryColor = activeColor,
+        badgeSecondaryColor = activeColor,
+        recommendedEntries = recommendedEntries,
         customSelected = customExpanded,
-        onSelectCustom = { customExpanded = true },
+        onSelectCustom = onSelectCustom,
         customTestTag = "settings_color_custom_pill",
         slidersExpanded = customExpanded,
         sliderColorArgb = selectedAccentArgb,
         sliderValueBrightness = 0.85f,
         maxSaturation = 0.96f,
-        onSliderColorChanged = { argb ->
-            customExpanded = true
-            onSelectAccentArgb(argb)
-        },
+        onSliderColorChanged = onSliderColorChanged,
         hueSliderTestTag = "settings_custom_hue_slider",
         satSliderTestTag = "settings_custom_sat_slider"
     )
@@ -1391,53 +1587,59 @@ private fun DisplayGlowColorEditor(
     testTagPrefix: String
 ) {
     val isCustom = selectedPreset == GlowColorPreset.CUSTOM
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val activeColor = when (selectedPreset) {
-        GlowColorPreset.AUTO -> MaterialTheme.colorScheme.primary
+        GlowColorPreset.AUTO -> primaryColor
         GlowColorPreset.CUSTOM -> Color(customArgb.toInt())
-        else -> selectedPreset.argb?.let { Color(it.toInt()) } ?: MaterialTheme.colorScheme.primary
+        else -> selectedPreset.argb?.let { Color(it.toInt()) } ?: primaryColor
     }
     val secondaryBadgeColor = if (selectedPreset == GlowColorPreset.AUTO) {
-        MaterialTheme.colorScheme.tertiary
+        tertiaryColor
     } else {
         activeColor
     }
+    val autoLabel = stringResource(R.string.settings_glow_color_auto)
     val badgeText = when (selectedPreset) {
-        GlowColorPreset.AUTO -> stringResource(R.string.settings_glow_color_auto)
-        GlowColorPreset.CUSTOM -> String.format("#%06X", customArgb and 0xFFFFFFL)
-        else -> String.format("#%06X", (selectedPreset.argb ?: 0L) and 0xFFFFFFL)
+        GlowColorPreset.AUTO -> autoLabel
+        GlowColorPreset.CUSTOM -> remember(customArgb) { String.format("#%06X", customArgb and 0xFFFFFFL) }
+        else -> remember(selectedPreset) { String.format("#%06X", (selectedPreset.argb ?: 0L) and 0xFFFFFFL) }
     }
     val recommendedPresets = remember {
         GlowColorPreset.entries.filter { it != GlowColorPreset.CUSTOM }
     }
+    val recommendedEntries = remember(
+        selectedPreset,
+        primaryColor,
+        tertiaryColor,
+        autoLabel,
+        testTagPrefix,
+        onSelectPreset
+    ) {
+        val autoGlyph = autoLabel.take(1)
+        recommendedPresets.map { preset ->
+            val swatchColor = preset.argb?.let { Color(it.toInt()) } ?: primaryColor
+            ColorSwatchItem(
+                key = preset.name,
+                color = swatchColor,
+                secondaryGradientColor = if (preset == GlowColorPreset.AUTO) tertiaryColor else null,
+                centerGlyph = if (preset == GlowColorPreset.AUTO) autoGlyph else null,
+                selected = selectedPreset == preset,
+                testTag = "${testTagPrefix}_${preset.name.lowercase()}",
+                onClick = { onSelectPreset(preset) }
+            )
+        }
+    }
+    val onSelectCustom = remember(onSelectPreset) { { onSelectPreset(GlowColorPreset.CUSTOM) } }
 
     ExpressiveColorPickerBlock(
         title = title,
         badgeText = badgeText,
         badgePrimaryColor = activeColor,
         badgeSecondaryColor = secondaryBadgeColor,
-        recommendedEntries = recommendedPresets.map { preset ->
-            val swatchColor = preset.argb?.let { Color(it.toInt()) }
-                ?: MaterialTheme.colorScheme.primary
-            ColorSwatchItem(
-                key = preset.name,
-                color = swatchColor,
-                secondaryGradientColor = if (preset == GlowColorPreset.AUTO) {
-                    MaterialTheme.colorScheme.tertiary
-                } else {
-                    null
-                },
-                centerGlyph = if (preset == GlowColorPreset.AUTO) {
-                    stringResource(R.string.settings_glow_color_auto).take(1)
-                } else {
-                    null
-                },
-                selected = selectedPreset == preset,
-                testTag = "${testTagPrefix}_${preset.name.lowercase()}",
-                onClick = { onSelectPreset(preset) }
-            )
-        },
+        recommendedEntries = recommendedEntries,
         customSelected = isCustom,
-        onSelectCustom = { onSelectPreset(GlowColorPreset.CUSTOM) },
+        onSelectCustom = onSelectCustom,
         customTestTag = "${testTagPrefix}_custom_pill",
         slidersExpanded = isCustom,
         sliderColorArgb = customArgb,
@@ -1478,32 +1680,29 @@ private fun ExpressiveColorPickerBlock(
     satSliderTestTag: String
 ) {
     val activeSliderColor = Color(sliderColorArgb.toInt())
+    val hsvScratch = remember { FloatArray(3) }
     var lastEmittedArgb by remember { mutableStateOf<Long?>(null) }
     var hue by remember {
-        mutableFloatStateOf(
-            FloatArray(3).also { android.graphics.Color.colorToHSV(sliderColorArgb.toInt(), it) }[0]
-        )
+        android.graphics.Color.colorToHSV(sliderColorArgb.toInt(), hsvScratch)
+        mutableFloatStateOf(hsvScratch[0])
     }
     var saturation by remember {
-        mutableFloatStateOf(
-            FloatArray(3).also { android.graphics.Color.colorToHSV(sliderColorArgb.toInt(), it) }[1]
-                .coerceIn(0.25f, maxSaturation)
-        )
+        android.graphics.Color.colorToHSV(sliderColorArgb.toInt(), hsvScratch)
+        mutableFloatStateOf(hsvScratch[1].coerceIn(0.25f, maxSaturation))
     }
 
     androidx.compose.runtime.LaunchedEffect(sliderColorArgb) {
         if (sliderColorArgb != lastEmittedArgb) {
-            val hsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(sliderColorArgb.toInt(), hsv)
-            hue = hsv[0]
-            saturation = hsv[1].coerceIn(0.25f, maxSaturation)
+            android.graphics.Color.colorToHSV(sliderColorArgb.toInt(), hsvScratch)
+            hue = hsvScratch[0]
+            saturation = hsvScratch[1].coerceIn(0.25f, maxSaturation)
             lastEmittedArgb = sliderColorArgb
         }
     }
 
     val customInteraction = remember { MutableInteractionSource() }
     val customPressed by customInteraction.collectIsPressedAsState()
-    val customPillCorner by animateDpAsState(
+    val customPillCornerState = animateDpAsState(
         targetValue = when {
             customPressed -> 9.dp
             customSelected -> 20.dp
@@ -1515,7 +1714,7 @@ private fun ExpressiveColorPickerBlock(
         ),
         label = "custom_color_pill_corner"
     )
-    val customPillScale by animateFloatAsState(
+    val customPillScaleState = animateFloatAsState(
         targetValue = when {
             customPressed -> 0.94f
             customSelected -> 1.02f
@@ -1527,14 +1726,14 @@ private fun ExpressiveColorPickerBlock(
         ),
         label = "custom_color_pill_scale"
     )
-    val customPillShape = RoundedCornerShape(customPillCorner)
+    val customPillShape = rememberDynamicRoundedShape(customPillCornerState)
     val selectedCustomBg = MaterialTheme.colorScheme.primary
     val selectedCustomFg = if (selectedCustomBg.luminance() > 0.46f) {
         Color(0xFF14161D)
     } else {
         Color.White
     }
-    val customPillBg by animateColorAsState(
+    val customPillBgState = animateColorAsState(
         targetValue = if (customSelected) {
             selectedCustomBg
         } else {
@@ -1552,6 +1751,32 @@ private fun ExpressiveColorPickerBlock(
         animationSpec = tween(180),
         label = "custom_color_pill_fg"
     )
+    val customPillBorderColor = if (customSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
+    }
+    val customPillBorderWidth = if (customSelected) 1.3.dp else 1.dp
+    val rainbowSweepBrush = remember {
+        Brush.sweepGradient(
+            listOf(
+                Color.Red,
+                Color.Yellow,
+                Color.Green,
+                Color.Cyan,
+                Color.Blue,
+                Color.Magenta,
+                Color.Red
+            )
+        )
+    }
+    val badgeGradientBrush = remember(badgePrimaryColor, badgeSecondaryColor) {
+        if (badgePrimaryColor == badgeSecondaryColor) {
+            null
+        } else {
+            Brush.linearGradient(listOf(badgePrimaryColor, badgeSecondaryColor))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1582,9 +1807,13 @@ private fun ExpressiveColorPickerBlock(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(listOf(badgePrimaryColor, badgeSecondaryColor))
-                            )
+                            .drawBehind {
+                                if (badgeGradientBrush != null) {
+                                    drawRect(badgeGradientBrush)
+                                } else {
+                                    drawRect(badgePrimaryColor)
+                                }
+                            }
                     )
                     Text(
                         text = badgeText,
@@ -1606,20 +1835,17 @@ private fun ExpressiveColorPickerBlock(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Surface(
-                shape = customPillShape,
-                color = customPillBg,
-                border = if (customSelected) {
-                    BorderStroke(1.3.dp, MaterialTheme.colorScheme.primary)
-                } else {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
-                },
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .graphicsLayer {
-                        scaleX = customPillScale
-                        scaleY = customPillScale
+                        val s = customPillScaleState.value
+                        scaleX = s
+                        scaleY = s
                     }
                     .clip(customPillShape)
+                    .drawBehind { drawRect(customPillBgState.value) }
+                    .border(customPillBorderWidth, customPillBorderColor, customPillShape)
                     .clickable(
                         interactionSource = customInteraction,
                         indication = androidx.compose.material3.ripple(),
@@ -1636,23 +1862,13 @@ private fun ExpressiveColorPickerBlock(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(
+                            .drawBehind {
                                 if (customSelected) {
-                                    Brush.linearGradient(listOf(activeSliderColor, activeSliderColor))
+                                    drawRect(activeSliderColor)
                                 } else {
-                                    Brush.sweepGradient(
-                                        listOf(
-                                            Color.Red,
-                                            Color.Yellow,
-                                            Color.Green,
-                                            Color.Cyan,
-                                            Color.Blue,
-                                            Color.Magenta,
-                                            Color.Red
-                                        )
-                                    )
+                                    drawRect(rainbowSweepBrush)
                                 }
-                            )
+                            }
                             .border(
                                 width = 1.dp,
                                 color = if (customSelected) customPillFg.copy(alpha = 0.45f) else Color.Transparent,
@@ -1677,7 +1893,7 @@ private fun ExpressiveColorPickerBlock(
             verticalAlignment = Alignment.CenterVertically
         ) {
             recommendedEntries.forEach { item ->
-                val swatchScale by animateFloatAsState(
+                val swatchScaleState = animateFloatAsState(
                     targetValue = if (item.selected) 1.12f else 1f,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -1685,21 +1901,27 @@ private fun ExpressiveColorPickerBlock(
                     ),
                     label = "swatch_scale_${item.key}"
                 )
+                val gradientBrush = remember(item.color, item.secondaryGradientColor) {
+                    item.secondaryGradientColor?.let { second ->
+                        Brush.linearGradient(listOf(item.color, second))
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .graphicsLayer {
-                            scaleX = swatchScale
-                            scaleY = swatchScale
+                            val s = swatchScaleState.value
+                            scaleX = s
+                            scaleY = s
                         }
                         .clip(CircleShape)
-                        .background(
-                            if (item.secondaryGradientColor != null) {
-                                Brush.linearGradient(listOf(item.color, item.secondaryGradientColor))
+                        .drawBehind {
+                            if (gradientBrush != null) {
+                                drawRect(gradientBrush)
                             } else {
-                                Brush.linearGradient(listOf(item.color, item.color))
+                                drawRect(item.color)
                             }
-                        )
+                        }
                         .border(
                             width = if (item.selected) 2.5.dp else 1.dp,
                             color = if (item.selected) {
@@ -1778,9 +2000,10 @@ private fun ExpressiveColorPickerBlock(
                             value = hue,
                             onValueChange = { newHue ->
                                 hue = newHue
-                                val packed = android.graphics.Color.HSVToColor(
-                                    floatArrayOf(newHue, saturation, sliderValueBrightness)
-                                )
+                                hsvScratch[0] = newHue
+                                hsvScratch[1] = saturation
+                                hsvScratch[2] = sliderValueBrightness
+                                val packed = android.graphics.Color.HSVToColor(hsvScratch)
                                 val argb = packed.toLong() and 0xFFFFFFFFL
                                 lastEmittedArgb = argb
                                 onSliderColorChanged(argb)
@@ -1807,16 +2030,12 @@ private fun ExpressiveColorPickerBlock(
                     )
                     Box(contentAlignment = Alignment.Center) {
                         val satBrush = remember(hue, sliderValueBrightness, maxSaturation) {
-                            val lowSatColor = Color(
-                                android.graphics.Color.HSVToColor(
-                                    floatArrayOf(hue, 0.25f, sliderValueBrightness)
-                                )
-                            )
-                            val highSatColor = Color(
-                                android.graphics.Color.HSVToColor(
-                                    floatArrayOf(hue, maxSaturation, sliderValueBrightness)
-                                )
-                            )
+                            hsvScratch[0] = hue
+                            hsvScratch[1] = 0.25f
+                            hsvScratch[2] = sliderValueBrightness
+                            val lowSatColor = Color(android.graphics.Color.HSVToColor(hsvScratch))
+                            hsvScratch[1] = maxSaturation
+                            val highSatColor = Color(android.graphics.Color.HSVToColor(hsvScratch))
                             Brush.horizontalGradient(listOf(lowSatColor, highSatColor))
                         }
                         Box(
@@ -1830,9 +2049,10 @@ private fun ExpressiveColorPickerBlock(
                             value = saturation,
                             onValueChange = { newSat ->
                                 saturation = newSat
-                                val packed = android.graphics.Color.HSVToColor(
-                                    floatArrayOf(hue, newSat, sliderValueBrightness)
-                                )
+                                hsvScratch[0] = hue
+                                hsvScratch[1] = newSat
+                                hsvScratch[2] = sliderValueBrightness
+                                val packed = android.graphics.Color.HSVToColor(hsvScratch)
                                 val argb = packed.toLong() and 0xFFFFFFFFL
                                 lastEmittedArgb = argb
                                 onSliderColorChanged(argb)
@@ -1854,36 +2074,156 @@ private fun ExpressiveColorPickerBlock(
     }
 }
 
+private enum class GroupedCardPosition {
+    SINGLE,
+    TOP,
+    MIDDLE,
+    BOTTOM
+}
+
 @Composable
-private fun SettingsSectionCard(
+private fun SettingsSectionHeader(
     title: String,
+    topSpacing: Dp = 14.dp
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = topSpacing, bottom = 8.dp)
+    )
+}
+
+@Composable
+private fun SettingsGroupedCardSlice(
+    position: GroupedCardPosition,
+    showTopDivider: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val cardColor = MaterialTheme.colorScheme.surfaceContainer
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val shape = when (position) {
+        GroupedCardPosition.SINGLE -> RoundedCornerShape(22.dp)
+        GroupedCardPosition.TOP -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        GroupedCardPosition.MIDDLE -> RectangleShape
+        GroupedCardPosition.BOTTOM -> RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+    }
+    val borderPath = remember { Path() }
+
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                content = content
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .drawBehind {
+                drawRect(cardColor)
+                val strokePx = 1.dp.toPx()
+                val half = strokePx * 0.5f
+                val rPx = 22.dp.toPx()
+                val w = size.width
+                val h = size.height
+                when (position) {
+                    GroupedCardPosition.SINGLE -> {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(half, half),
+                            size = Size(w - strokePx, h - strokePx),
+                            cornerRadius = CornerRadius((rPx - half).coerceAtLeast(0f)),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                    GroupedCardPosition.TOP -> {
+                        val r = (rPx - half).coerceAtLeast(0f)
+                        borderPath.reset()
+                        borderPath.moveTo(half, h)
+                        borderPath.lineTo(half, r + half)
+                        borderPath.arcTo(
+                            rect = Rect(half, half, half + 2f * r, half + 2f * r),
+                            startAngleDegrees = 180f,
+                            sweepAngleDegrees = 90f,
+                            forceMoveTo = false
+                        )
+                        borderPath.lineTo(w - half - r, half)
+                        borderPath.arcTo(
+                            rect = Rect(w - half - 2f * r, half, w - half, half + 2f * r),
+                            startAngleDegrees = 270f,
+                            sweepAngleDegrees = 90f,
+                            forceMoveTo = false
+                        )
+                        borderPath.lineTo(w - half, h)
+                        drawPath(borderPath, color = borderColor, style = Stroke(width = strokePx))
+                    }
+                    GroupedCardPosition.MIDDLE -> {
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(half, 0f),
+                            end = Offset(half, h),
+                            strokeWidth = strokePx
+                        )
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(w - half, 0f),
+                            end = Offset(w - half, h),
+                            strokeWidth = strokePx
+                        )
+                    }
+                    GroupedCardPosition.BOTTOM -> {
+                        val r = (rPx - half).coerceAtLeast(0f)
+                        borderPath.reset()
+                        borderPath.moveTo(half, 0f)
+                        borderPath.lineTo(half, h - half - r)
+                        borderPath.arcTo(
+                            rect = Rect(half, h - half - 2f * r, half + 2f * r, h - half),
+                            startAngleDegrees = 180f,
+                            sweepAngleDegrees = -90f,
+                            forceMoveTo = false
+                        )
+                        borderPath.lineTo(w - half - r, h - half)
+                        borderPath.arcTo(
+                            rect = Rect(w - half - 2f * r, h - half - 2f * r, w - half, h - half),
+                            startAngleDegrees = 90f,
+                            sweepAngleDegrees = -90f,
+                            forceMoveTo = false
+                        )
+                        borderPath.lineTo(w - half, 0f)
+                        drawPath(borderPath, color = borderColor, style = Stroke(width = strokePx))
+                    }
+                }
+            }
+            .padding(
+                top = if (position == GroupedCardPosition.SINGLE || position == GroupedCardPosition.TOP) 4.dp else 0.dp,
+                bottom = if (position == GroupedCardPosition.SINGLE || position == GroupedCardPosition.BOTTOM) 4.dp else 0.dp
             )
+    ) {
+        if (showTopDivider) {
+            SettingsCardDivider()
+        }
+        content()
+    }
+}
+
+@Composable
+private fun rememberDynamicRoundedShape(cornerRadiusState: State<Dp>): Shape {
+    return remember(cornerRadiusState) {
+        object : Shape {
+            override fun createOutline(
+                size: Size,
+                layoutDirection: LayoutDirection,
+                density: Density
+            ): Outline {
+                val radiusPx = with(density) { cornerRadiusState.value.toPx() }
+                    .coerceIn(0f, min(size.width, size.height) * 0.5f)
+                return Outline.Rounded(
+                    RoundRect(
+                        left = 0f,
+                        top = 0f,
+                        right = size.width,
+                        bottom = size.height,
+                        cornerRadius = CornerRadius(radiusPx, radiusPx)
+                    )
+                )
+            }
         }
     }
 }
@@ -2146,17 +2486,24 @@ private fun SettingsVibrationSection(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val hapticOptions = listOf(
-                                Triple(HapticIntensity.LIGHT, stringResource(R.string.settings_haptic_light), Icons.Rounded.Vibration),
-                                Triple(HapticIntensity.MEDIUM, stringResource(R.string.settings_haptic_medium), Icons.Rounded.GraphicEq),
-                                Triple(HapticIntensity.STRONG, stringResource(R.string.settings_haptic_strong), Icons.Rounded.Bolt)
-                            )
+                            val lightLabel = stringResource(R.string.settings_haptic_light)
+                            val mediumLabel = stringResource(R.string.settings_haptic_medium)
+                            val strongLabel = stringResource(R.string.settings_haptic_strong)
+                            val hapticOptions = remember(lightLabel, mediumLabel, strongLabel) {
+                                listOf(
+                                    Triple(HapticIntensity.LIGHT, lightLabel, Icons.Rounded.Vibration),
+                                    Triple(HapticIntensity.MEDIUM, mediumLabel, Icons.Rounded.GraphicEq),
+                                    Triple(HapticIntensity.STRONG, strongLabel, Icons.Rounded.Bolt)
+                                )
+                            }
                             hapticOptions.forEach { (intensity, label, icon) ->
                                 SettingsChoicePill(
                                     label = label,
                                     icon = icon,
                                     selected = hapticIntensity == intensity,
-                                    onClick = { onSelectHapticIntensity(intensity) },
+                                    onClick = remember(onSelectHapticIntensity, intensity) {
+                                        { onSelectHapticIntensity(intensity) }
+                                    },
                                     modifier = Modifier.weight(1f),
                                     testTag = "settings_haptic_${intensity.name.lowercase()}"
                                 )
@@ -2168,12 +2515,15 @@ private fun SettingsVibrationSection(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
                     )
 
+                    val toggleAccentEquals = remember(onToggleHapticAccentEquals, hapticAccentEquals) {
+                        { onToggleHapticAccentEquals(!hapticAccentEquals) }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onToggleHapticAccentEquals(!hapticAccentEquals) }
+                            .clickable(onClick = toggleAccentEquals)
                             .padding(vertical = 2.dp)
                             .testTag("settings_haptic_accent_equals_row"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2205,7 +2555,7 @@ private fun SettingsVibrationSection(
                             label = stringResource(R.string.settings_haptic_test_digit),
                             icon = Icons.Rounded.TouchApp,
                             selected = false,
-                            onClick = { onTestHaptic(CalcSoundType.DIGIT) },
+                            onClick = remember(onTestHaptic) { { onTestHaptic(CalcSoundType.DIGIT) } },
                             modifier = Modifier.weight(1f),
                             testTag = "settings_haptic_test_digit_button"
                         )
@@ -2213,7 +2563,7 @@ private fun SettingsVibrationSection(
                             label = stringResource(R.string.settings_haptic_test_equals),
                             icon = Icons.Rounded.Bolt,
                             selected = false,
-                            onClick = { onTestHaptic(CalcSoundType.EQUALS) },
+                            onClick = remember(onTestHaptic) { { onTestHaptic(CalcSoundType.EQUALS) } },
                             modifier = Modifier.weight(1f),
                             testTag = "settings_haptic_test_equals_button"
                         )
@@ -2234,7 +2584,7 @@ private fun SettingsInlineExpandPill(
 ) {
     val expandInteraction = remember { MutableInteractionSource() }
     val isExpandPressed by expandInteraction.collectIsPressedAsState()
-    val pillCorner by animateDpAsState(
+    val pillCornerState = animateDpAsState(
         targetValue = when {
             isExpandPressed -> 10.dp
             expanded -> 18.dp
@@ -2246,7 +2596,7 @@ private fun SettingsInlineExpandPill(
         ),
         label = "inline_expand_pill_corner"
     )
-    val pillScale by animateFloatAsState(
+    val pillScaleState = animateFloatAsState(
         targetValue = if (isExpandPressed) 0.92f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -2254,7 +2604,7 @@ private fun SettingsInlineExpandPill(
         ),
         label = "inline_expand_pill_scale"
     )
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
@@ -2262,7 +2612,7 @@ private fun SettingsInlineExpandPill(
         ),
         label = "inline_expand_chevron"
     )
-    val pillBg by animateColorAsState(
+    val pillBgState = animateColorAsState(
         targetValue = if (expanded) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
@@ -2280,7 +2630,13 @@ private fun SettingsInlineExpandPill(
         animationSpec = tween(180),
         label = "inline_expand_pill_fg"
     )
-    val pillShape = RoundedCornerShape(pillCorner)
+    val pillShape = rememberDynamicRoundedShape(pillCornerState)
+    val pillBorderWidth = if (expanded) 1.2.dp else 1.dp
+    val pillBorderColor = if (expanded) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+    }
 
     Box(
         modifier = Modifier
@@ -2294,24 +2650,18 @@ private fun SettingsInlineExpandPill(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = pillShape,
-            color = pillBg,
-            border = BorderStroke(
-                width = if (expanded) 1.2.dp else 1.dp,
-                color = if (expanded) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
-                }
-            ),
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .height(34.dp)
                 .graphicsLayer {
-                    scaleX = pillScale
-                    scaleY = pillScale
+                    val s = pillScaleState.value
+                    scaleX = s
+                    scaleY = s
                 }
                 .clip(pillShape)
+                .drawBehind { drawRect(pillBgState.value) }
+                .border(pillBorderWidth, pillBorderColor, pillShape)
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 9.dp),
@@ -2330,7 +2680,7 @@ private fun SettingsInlineExpandPill(
                     tint = pillFg,
                     modifier = Modifier
                         .size(17.dp)
-                        .graphicsLayer { rotationZ = chevronRotation }
+                        .graphicsLayer { rotationZ = chevronRotationState.value }
                 )
             }
         }
@@ -2343,7 +2693,7 @@ private fun SettingsLanguageSection(
     onSelectLanguage: (AppLanguage) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -2351,16 +2701,20 @@ private fun SettingsLanguageSection(
         ),
         label = "language_expand_chevron"
     )
+    val systemLabel = stringResource(R.string.settings_language_system)
+    val ukrainianLabel = stringResource(R.string.settings_language_ukrainian)
+    val englishLabel = stringResource(R.string.settings_language_english)
     val selectedLabel = when (selectedLanguage) {
-        AppLanguage.SYSTEM -> stringResource(R.string.settings_language_system)
-        AppLanguage.UKRAINIAN -> stringResource(R.string.settings_language_ukrainian)
-        AppLanguage.ENGLISH -> stringResource(R.string.settings_language_english)
+        AppLanguage.SYSTEM -> systemLabel
+        AppLanguage.UKRAINIAN -> ukrainianLabel
+        AppLanguage.ENGLISH -> englishLabel
     }
     val selectedCode = when (selectedLanguage) {
         AppLanguage.SYSTEM -> "AUTO"
         AppLanguage.UKRAINIAN -> "УКР"
         AppLanguage.ENGLISH -> "ENG"
     }
+    val toggleExpand = remember { { expanded = !expanded } }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -2376,7 +2730,7 @@ private fun SettingsLanguageSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
-                    .clickable { expanded = !expanded }
+                    .clickable(onClick = toggleExpand)
                     .padding(horizontal = 14.dp, vertical = 9.dp)
                     .testTag("settings_language_toggle"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2457,7 +2811,7 @@ private fun SettingsLanguageSection(
                             },
                             modifier = Modifier
                                 .size(16.dp)
-                                .graphicsLayer { rotationZ = chevronRotation }
+                                .graphicsLayer { rotationZ = chevronRotationState.value }
                         )
                     }
                 }
@@ -2490,31 +2844,23 @@ private fun SettingsLanguageSection(
                             .padding(6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val languageOptions = listOf(
-                            Triple(
-                                AppLanguage.SYSTEM,
-                                stringResource(R.string.settings_language_system),
-                                Icons.Rounded.PhoneAndroid
-                            ),
-                            Triple(
-                                AppLanguage.UKRAINIAN,
-                                stringResource(R.string.settings_language_ukrainian),
-                                Icons.Rounded.Translate
-                            ),
-                            Triple(
-                                AppLanguage.ENGLISH,
-                                stringResource(R.string.settings_language_english),
-                                Icons.Rounded.Language
+                        val languageOptions = remember(systemLabel, ukrainianLabel, englishLabel) {
+                            listOf(
+                                Triple(AppLanguage.SYSTEM, systemLabel, Icons.Rounded.PhoneAndroid),
+                                Triple(AppLanguage.UKRAINIAN, ukrainianLabel, Icons.Rounded.Translate),
+                                Triple(AppLanguage.ENGLISH, englishLabel, Icons.Rounded.Language)
                             )
-                        )
+                        }
                         languageOptions.forEach { (language, label, icon) ->
                             SettingsChoicePill(
                                 label = label,
                                 icon = icon,
                                 selected = selectedLanguage == language,
-                                onClick = {
-                                    expanded = false
-                                    onSelectLanguage(language)
+                                onClick = remember(onSelectLanguage, language) {
+                                    {
+                                        expanded = false
+                                        onSelectLanguage(language)
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                                 height = 38.dp,
@@ -2688,17 +3034,24 @@ private fun SettingsDynamicColorSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val sourceOptions = listOf(
-                            Triple(DynamicColorSource.PRIMARY, stringResource(R.string.settings_dynamic_source_primary), Icons.Rounded.Palette),
-                            Triple(DynamicColorSource.SECONDARY, stringResource(R.string.settings_dynamic_source_secondary), Icons.Rounded.Tonality),
-                            Triple(DynamicColorSource.TERTIARY, stringResource(R.string.settings_dynamic_source_tertiary), Icons.Rounded.Contrast)
-                        )
+                        val primaryLabel = stringResource(R.string.settings_dynamic_source_primary)
+                        val secondaryLabel = stringResource(R.string.settings_dynamic_source_secondary)
+                        val tertiaryLabel = stringResource(R.string.settings_dynamic_source_tertiary)
+                        val sourceOptions = remember(primaryLabel, secondaryLabel, tertiaryLabel) {
+                            listOf(
+                                Triple(DynamicColorSource.PRIMARY, primaryLabel, Icons.Rounded.Palette),
+                                Triple(DynamicColorSource.SECONDARY, secondaryLabel, Icons.Rounded.Tonality),
+                                Triple(DynamicColorSource.TERTIARY, tertiaryLabel, Icons.Rounded.Contrast)
+                            )
+                        }
                         sourceOptions.forEach { (source, label, icon) ->
                             SettingsChoicePill(
                                 label = label,
                                 icon = icon,
                                 selected = dynamicColorSource == source,
-                                onClick = { onSelectDynamicColorSource(source) },
+                                onClick = remember(onSelectDynamicColorSource, source) {
+                                    { onSelectDynamicColorSource(source) }
+                                },
                                 modifier = Modifier.weight(1f),
                                 testTag = "settings_dynamic_source_${source.name.lowercase()}"
                             )
@@ -2718,17 +3071,24 @@ private fun SettingsDynamicColorSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val vibrancyOptions = listOf(
-                            Triple(DynamicColorVibrancy.NATURAL, stringResource(R.string.settings_dynamic_vibrancy_natural), Icons.Rounded.WaterDrop),
-                            Triple(DynamicColorVibrancy.BALANCED, stringResource(R.string.settings_dynamic_vibrancy_balanced), Icons.Rounded.Tune),
-                            Triple(DynamicColorVibrancy.VIVID, stringResource(R.string.settings_dynamic_vibrancy_vivid), Icons.Rounded.AutoAwesome)
-                        )
+                        val naturalLabel = stringResource(R.string.settings_dynamic_vibrancy_natural)
+                        val balancedLabel = stringResource(R.string.settings_dynamic_vibrancy_balanced)
+                        val vividLabel = stringResource(R.string.settings_dynamic_vibrancy_vivid)
+                        val vibrancyOptions = remember(naturalLabel, balancedLabel, vividLabel) {
+                            listOf(
+                                Triple(DynamicColorVibrancy.NATURAL, naturalLabel, Icons.Rounded.WaterDrop),
+                                Triple(DynamicColorVibrancy.BALANCED, balancedLabel, Icons.Rounded.Tune),
+                                Triple(DynamicColorVibrancy.VIVID, vividLabel, Icons.Rounded.AutoAwesome)
+                            )
+                        }
                         vibrancyOptions.forEach { (vibrancy, label, icon) ->
                             SettingsChoicePill(
                                 label = label,
                                 icon = icon,
                                 selected = dynamicColorVibrancy == vibrancy,
-                                onClick = { onSelectDynamicColorVibrancy(vibrancy) },
+                                onClick = remember(onSelectDynamicColorVibrancy, vibrancy) {
+                                    { onSelectDynamicColorVibrancy(vibrancy) }
+                                },
                                 modifier = Modifier.weight(1f),
                                 testTag = "settings_dynamic_vibrancy_${vibrancy.name.lowercase()}"
                             )
@@ -2752,7 +3112,7 @@ private fun SettingsChoicePill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val cornerDp by animateDpAsState(
+    val cornerDpState = animateDpAsState(
         targetValue = when {
             isPressed -> 10.dp
             selected -> 22.dp
@@ -2764,7 +3124,7 @@ private fun SettingsChoicePill(
         ),
         label = "choice_pill_corner"
     )
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = when {
             isPressed -> 0.94f
             selected -> 1.015f
@@ -2782,7 +3142,7 @@ private fun SettingsChoicePill(
     } else {
         Color.White
     }
-    val containerColor by animateColorAsState(
+    val containerColorState = animateColorAsState(
         targetValue = if (selected) {
             selectedBg
         } else {
@@ -2800,24 +3160,27 @@ private fun SettingsChoicePill(
         animationSpec = tween(180),
         label = "choice_pill_fg"
     )
-    val shape = RoundedCornerShape(cornerDp)
+    val shape = rememberDynamicRoundedShape(cornerDpState)
+    val borderWidth = if (selected) 1.3.dp else 1.dp
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
+    }
 
-    Surface(
-        shape = shape,
-        color = containerColor,
-        border = if (selected) {
-            BorderStroke(1.3.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
-        },
+    Box(
+        propagateMinConstraints = true,
         modifier = modifier
             .height(height)
             .minimumInteractiveComponentSize()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(shape)
+            .drawBehind { drawRect(containerColorState.value) }
+            .border(borderWidth, borderColor, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -2855,19 +3218,26 @@ private fun SettingsChoicePill(
 
 @Composable
 private fun ExpressiveTouchPreviewStage(
-    state: CalculatorUiState
+    buttonShapeStyle: ButtonShapeStyle,
+    glowColorPreset: GlowColorPreset,
+    glowTarget: GlowTarget,
+    glowIntensity: Float,
+    colorTintDigits: Boolean,
+    keyPressEffect: KeyPressEffect,
+    expressiveTouchStyle: ExpressiveTouchStyle
 ) {
-    val restingCorner = when (state.buttonShapeStyle) {
+    val restingCorner = when (buttonShapeStyle) {
         ButtonShapeStyle.PILL -> 50.dp
         ButtonShapeStyle.SQUIRCLE -> 20.dp
         ButtonShapeStyle.SHARP -> 11.dp
     }
-    val pressedCorner = when (state.buttonShapeStyle) {
+    val pressedCorner = when (buttonShapeStyle) {
         ButtonShapeStyle.PILL -> 14.dp
         ButtonShapeStyle.SQUIRCLE -> 11.dp
         ButtonShapeStyle.SHARP -> 6.dp
     }
-    val glowColor = state.glowColorPreset.argb?.let { Color(it) }
+    val glowColor = glowColorPreset.argb?.let { Color(it) }
+    val noOpClick = remember { {} }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -2898,17 +3268,17 @@ private fun ExpressiveTouchPreviewStage(
                     label = "7",
                     role = CalcButtonRole.DIGIT,
                     testTag = "settings_expressive_preview_digit",
-                    onClick = {},
+                    onClick = noOpClick,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    hasGlow = state.glowTarget == GlowTarget.ALL_KEYS,
-                    glowIntensity = state.glowIntensity,
+                    hasGlow = glowTarget == GlowTarget.ALL_KEYS,
+                    glowIntensity = glowIntensity,
                     glowColorOverride = glowColor,
-                    colorTintEnabled = state.colorTintDigits,
-                    keyPressEffect = state.keyPressEffect,
+                    colorTintEnabled = colorTintDigits,
+                    keyPressEffect = keyPressEffect,
                     pressSparksEnabled = true,
-                    expressiveTouchStyle = state.expressiveTouchStyle,
+                    expressiveTouchStyle = expressiveTouchStyle,
                     restingCornerRadius = restingCorner,
                     pressedCornerRadius = pressedCorner,
                     textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
@@ -2917,17 +3287,17 @@ private fun ExpressiveTouchPreviewStage(
                     label = "=",
                     role = CalcButtonRole.EQUALS,
                     testTag = "settings_expressive_preview_equals",
-                    onClick = {},
+                    onClick = noOpClick,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    hasGlow = state.glowTarget != GlowTarget.OFF,
-                    glowIntensity = state.glowIntensity,
+                    hasGlow = glowTarget != GlowTarget.OFF,
+                    glowIntensity = glowIntensity,
                     glowColorOverride = glowColor,
                     colorTintEnabled = true,
-                    keyPressEffect = state.keyPressEffect,
+                    keyPressEffect = keyPressEffect,
                     pressSparksEnabled = true,
-                    expressiveTouchStyle = state.expressiveTouchStyle,
+                    expressiveTouchStyle = expressiveTouchStyle,
                     restingCornerRadius = restingCorner,
                     pressedCornerRadius = pressedCorner,
                     textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
@@ -2948,7 +3318,7 @@ private fun ResultAnimOptionTile(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val containerColor by animateColorAsState(
+    val containerColorState = animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
@@ -2966,7 +3336,7 @@ private fun ResultAnimOptionTile(
         animationSpec = tween(180),
         label = "result_anim_tile_fg"
     )
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = when {
             isPressed -> 0.94f
             selected -> 1.02f
@@ -2978,7 +3348,7 @@ private fun ResultAnimOptionTile(
         ),
         label = "result_anim_tile_scale"
     )
-    val cornerDp by animateDpAsState(
+    val cornerDpState = animateDpAsState(
         targetValue = when {
             isPressed -> 10.dp
             selected -> 22.dp
@@ -2990,27 +3360,30 @@ private fun ResultAnimOptionTile(
         ),
         label = "result_anim_tile_corner"
     )
-    val shape = RoundedCornerShape(cornerDp)
+    val shape = rememberDynamicRoundedShape(cornerDpState)
     val primaryTint = if (selected) MaterialTheme.colorScheme.primary else contentColor
     val secondaryTint = if (selected) MaterialTheme.colorScheme.tertiary else contentColor.copy(alpha = 0.68f)
     val motionPath = remember { Path() }
+    val borderWidth = if (selected) 1.5.dp else 1.dp
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+    }
 
-    Surface(
-        shape = shape,
-        color = containerColor,
-        border = if (selected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f))
-        },
+    Box(
+        propagateMinConstraints = true,
         modifier = modifier
             .height(64.dp)
             .minimumInteractiveComponentSize()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(shape)
+            .drawBehind { drawRect(containerColorState.value) }
+            .border(borderWidth, borderColor, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -3334,7 +3707,7 @@ private fun ResultAnimPreviewStage(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val stageCorner by animateDpAsState(
+    val stageCornerState = animateDpAsState(
         targetValue = if (isPressed) 14.dp else 18.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -3342,7 +3715,7 @@ private fun ResultAnimPreviewStage(
         ),
         label = "result_preview_corner"
     )
-    val stageScale by animateFloatAsState(
+    val stageScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.97f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -3350,22 +3723,42 @@ private fun ResultAnimPreviewStage(
         ),
         label = "result_preview_scale"
     )
-    val stageShape = RoundedCornerShape(stageCorner)
+    val stageShape = rememberDynamicRoundedShape(stageCornerState)
+    val stageContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val stageBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
     val (expr, res) = samples[sampleIndex % samples.size]
     val shimmerPrimary = MaterialTheme.colorScheme.primary
     val shimmerTertiary = MaterialTheme.colorScheme.tertiary
+    val shimmerUnderColors = remember(shimmerPrimary, shimmerTertiary) {
+        listOf(
+            Color.Transparent,
+            shimmerPrimary.copy(alpha = 0.28f),
+            shimmerTertiary.copy(alpha = 0.24f),
+            Color.Transparent
+        )
+    }
+    val shimmerOverColors = remember(shimmerTertiary) {
+        listOf(
+            Color.Transparent,
+            shimmerTertiary.copy(alpha = 0.95f),
+            Color.White.copy(alpha = 0.96f),
+            shimmerTertiary.copy(alpha = 0.95f),
+            Color.Transparent
+        )
+    }
 
-    Surface(
-        shape = stageShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+    Box(
+        propagateMinConstraints = true,
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = stageScale
-                scaleY = stageScale
+                val s = stageScaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(stageShape)
+            .drawBehind { drawRect(stageContainerColor) }
+            .border(1.dp, stageBorderColor, stageShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple()
@@ -3478,12 +3871,7 @@ private fun ResultAnimPreviewStage(
                                 val startX = -bandW + (size.width + bandW * 2f) * sh
                                 drawRoundRect(
                                     brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            shimmerPrimary.copy(alpha = 0.28f),
-                                            shimmerTertiary.copy(alpha = 0.24f),
-                                            Color.Transparent
-                                        ),
+                                        colors = shimmerUnderColors,
                                         start = Offset(startX, 0f),
                                         end = Offset(startX + bandW, size.height)
                                     ),
@@ -3496,13 +3884,7 @@ private fun ResultAnimPreviewStage(
                                 val startX = -bandW + (size.width + bandW * 2f) * sh
                                 drawRect(
                                     brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            shimmerTertiary.copy(alpha = 0.95f),
-                                            Color.White.copy(alpha = 0.96f),
-                                            shimmerTertiary.copy(alpha = 0.95f),
-                                            Color.Transparent
-                                        ),
+                                        colors = shimmerOverColors,
                                         start = Offset(startX, 0f),
                                         end = Offset(startX + bandW, size.height)
                                     ),
@@ -3527,7 +3909,7 @@ private fun ExpressiveEffectOptionTile(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val containerColor by animateColorAsState(
+    val containerColorState = animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
@@ -3545,7 +3927,7 @@ private fun ExpressiveEffectOptionTile(
         animationSpec = tween(180),
         label = "expressive_tile_fg"
     )
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = when {
             isPressed -> 0.94f
             selected -> 1.02f
@@ -3557,7 +3939,7 @@ private fun ExpressiveEffectOptionTile(
         ),
         label = "expressive_tile_scale"
     )
-    val cornerDp by animateDpAsState(
+    val cornerDpState = animateDpAsState(
         targetValue = when {
             isPressed -> 10.dp
             selected -> 22.dp
@@ -3569,27 +3951,30 @@ private fun ExpressiveEffectOptionTile(
         ),
         label = "expressive_tile_corner"
     )
-    val shape = RoundedCornerShape(cornerDp)
+    val shape = rememberDynamicRoundedShape(cornerDpState)
     val primaryTint = if (selected) MaterialTheme.colorScheme.primary else contentColor
     val secondaryTint = if (selected) MaterialTheme.colorScheme.tertiary else contentColor.copy(alpha = 0.72f)
     val iconPath = remember { Path() }
+    val borderWidth = if (selected) 1.5.dp else 1.dp
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+    }
 
-    Surface(
-        shape = shape,
-        color = containerColor,
-        border = if (selected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-        } else {
-            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f))
-        },
+    Box(
+        propagateMinConstraints = true,
         modifier = modifier
             .height(60.dp)
             .minimumInteractiveComponentSize()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(shape)
+            .drawBehind { drawRect(containerColorState.value) }
+            .border(borderWidth, borderColor, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),

@@ -99,6 +99,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
@@ -509,170 +510,175 @@ fun CalculatorDisplay(
                         }
                     )
                 }
-                .drawBehind {
-                    val currentLift = (bottomLiftState?.value ?: 0f).coerceIn(0f, (size.height - 1f).coerceAtLeast(0f))
-                    val visibleBottom = (size.height - currentLift).coerceAtLeast(1f)
-                    if (state.ambientDisplayGlow) {
-                        val ambientDrift = ambientDriftState?.value ?: 0f
-                        val breathMul = ambientBreathState?.value ?: 1f
-                        val intensity = displayGlowMul * breathMul * themeAlphaBoost
+                .drawWithCache {
+                    val auroraDissolveBrush = Brush.verticalGradient(
+                        0.56f to Color.Transparent,
+                        0.76f to screenBackgroundColor.copy(alpha = 0.44f),
+                        0.90f to screenBackgroundColor.copy(alpha = 0.85f),
+                        1.0f to screenBackgroundColor
+                    )
+                    val neonDissolveBrush = Brush.verticalGradient(
+                        0.64f to Color.Transparent,
+                        0.86f to screenBackgroundColor.copy(alpha = 0.46f),
+                        1.0f to screenBackgroundColor.copy(alpha = 0.82f)
+                    )
+                    val horizonDissolveBrush = Brush.verticalGradient(
+                        0.60f to Color.Transparent,
+                        0.79f to screenBackgroundColor.copy(alpha = 0.48f),
+                        0.92f to screenBackgroundColor.copy(alpha = 0.88f),
+                        1.0f to screenBackgroundColor
+                    )
 
-                        when (state.displayGlowStyle) {
-                            DisplayGlowStyle.AURORA -> {
-                                val c1 = Offset(
-                                    x = size.width * (0.20f + 0.22f * ambientDrift),
-                                    y = visibleBottom * (0.20f + 0.14f * (1f - ambientDrift))
-                                )
-                                val r1 = maxOf(size.width, visibleBottom) * 0.68f * (0.95f + 0.05f * breathMul)
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.0f to ambientPrimaryColor.copy(alpha = (0.30f * intensity).coerceIn(0f, 0.65f)),
-                                        0.44f to ambientPrimaryColor.copy(alpha = (0.14f * intensity).coerceIn(0f, 0.34f)),
-                                        0.76f to ambientPrimaryColor.copy(alpha = (0.04f * intensity).coerceIn(0f, 0.12f)),
-                                        1.0f to Color.Transparent,
+                    onDrawBehind {
+                        val currentLift = (bottomLiftState?.value ?: 0f).coerceIn(0f, (size.height - 1f).coerceAtLeast(0f))
+                        val visibleBottom = (size.height - currentLift).coerceAtLeast(1f)
+                        if (state.ambientDisplayGlow) {
+                            val ambientDrift = ambientDriftState?.value ?: 0f
+                            val breathMul = ambientBreathState?.value ?: 1f
+                            val intensity = displayGlowMul * breathMul * themeAlphaBoost
+
+                            when (state.displayGlowStyle) {
+                                DisplayGlowStyle.AURORA -> {
+                                    val c1 = Offset(
+                                        x = size.width * (0.20f + 0.22f * ambientDrift),
+                                        y = visibleBottom * (0.20f + 0.14f * (1f - ambientDrift))
+                                    )
+                                    val r1 = maxOf(size.width, visibleBottom) * 0.68f * (0.95f + 0.05f * breathMul)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0.0f to ambientPrimaryColor.copy(alpha = (0.30f * intensity).coerceIn(0f, 0.65f)),
+                                            0.44f to ambientPrimaryColor.copy(alpha = (0.14f * intensity).coerceIn(0f, 0.34f)),
+                                            0.76f to ambientPrimaryColor.copy(alpha = (0.04f * intensity).coerceIn(0f, 0.12f)),
+                                            1.0f to Color.Transparent,
+                                            center = c1,
+                                            radius = r1
+                                        ),
                                         center = c1,
                                         radius = r1
-                                    ),
-                                    center = c1,
-                                    radius = r1
-                                )
+                                    )
 
-                                val c2 = Offset(
-                                    x = size.width * (0.82f - 0.18f * ambientDrift),
-                                    y = visibleBottom * (0.50f - 0.10f * ambientDrift)
-                                )
-                                val r2 = maxOf(size.width, visibleBottom) * 0.60f * (0.95f + 0.05f * breathMul)
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.0f to ambientPrimaryColor.copy(alpha = (0.24f * intensity).coerceIn(0f, 0.54f)),
-                                        0.48f to ambientPrimaryColor.copy(alpha = (0.10f * intensity).coerceIn(0f, 0.26f)),
-                                        0.80f to ambientPrimaryColor.copy(alpha = (0.03f * intensity).coerceIn(0f, 0.10f)),
-                                        1.0f to Color.Transparent,
+                                    val c2 = Offset(
+                                        x = size.width * (0.82f - 0.18f * ambientDrift),
+                                        y = visibleBottom * (0.50f - 0.10f * ambientDrift)
+                                    )
+                                    val r2 = maxOf(size.width, visibleBottom) * 0.60f * (0.95f + 0.05f * breathMul)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0.0f to ambientPrimaryColor.copy(alpha = (0.24f * intensity).coerceIn(0f, 0.54f)),
+                                            0.48f to ambientPrimaryColor.copy(alpha = (0.10f * intensity).coerceIn(0f, 0.26f)),
+                                            0.80f to ambientPrimaryColor.copy(alpha = (0.03f * intensity).coerceIn(0f, 0.10f)),
+                                            1.0f to Color.Transparent,
+                                            center = c2,
+                                            radius = r2
+                                        ),
                                         center = c2,
                                         radius = r2
-                                    ),
-                                    center = c2,
-                                    radius = r2
-                                )
+                                    )
 
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.0f to ambientPrimaryColor.copy(alpha = (0.05f * intensity).coerceIn(0f, 0.15f)),
-                                        0.48f to ambientPrimaryColor.copy(alpha = (0.09f * intensity).coerceIn(0f, 0.24f)),
-                                        0.86f to Color.Transparent
-                                    ),
-                                    size = Size(size.width, visibleBottom)
-                                )
-
-                                // Seamless bottom dissolve into screen background so glow never cuts abruptly
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.56f to Color.Transparent,
-                                        0.76f to screenBackgroundColor.copy(alpha = 0.44f),
-                                        0.90f to screenBackgroundColor.copy(alpha = 0.85f),
-                                        1.0f to screenBackgroundColor
-                                    ),
-                                    size = Size(size.width, visibleBottom)
-                                )
-                            }
-
-                            DisplayGlowStyle.NEON_FRAME -> {
-                                val cornerPx = 30.dp.toPx()
-                                val softWashAlpha = (0.15f * intensity).coerceIn(0f, 0.36f)
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.20f to Color.Transparent,
-                                        0.58f to ambientPrimaryColor.copy(alpha = softWashAlpha),
-                                        0.86f to ambientPrimaryColor.copy(alpha = softWashAlpha * 0.45f),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    size = Size(size.width, visibleBottom)
-                                )
-
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.64f to Color.Transparent,
-                                        0.86f to screenBackgroundColor.copy(alpha = 0.46f),
-                                        1.0f to screenBackgroundColor.copy(alpha = 0.82f)
-                                    ),
-                                    size = Size(size.width, visibleBottom)
-                                )
-
-                                val outerStrokePx = 5.0.dp.toPx()
-                                val innerStrokePx = 1.6.dp.toPx()
-                                val inset = 3.5.dp.toPx()
-                                ambientBorderPath.reset()
-                                ambientBorderPath.addRoundRect(
-                                    RoundRect(
-                                        left = inset,
-                                        top = -cornerPx,
-                                        right = size.width - inset,
-                                        bottom = visibleBottom - inset,
-                                        topLeftCornerRadius = CornerRadius.Zero,
-                                        topRightCornerRadius = CornerRadius.Zero,
-                                        bottomLeftCornerRadius = CornerRadius(
-                                            (cornerPx - inset).coerceAtLeast(0f),
-                                            (cornerPx - inset).coerceAtLeast(0f)
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0.0f to ambientPrimaryColor.copy(alpha = (0.05f * intensity).coerceIn(0f, 0.15f)),
+                                            0.48f to ambientPrimaryColor.copy(alpha = (0.09f * intensity).coerceIn(0f, 0.24f)),
+                                            0.86f to Color.Transparent
                                         ),
-                                        bottomRightCornerRadius = CornerRadius(
-                                            (cornerPx - inset).coerceAtLeast(0f),
-                                            (cornerPx - inset).coerceAtLeast(0f)
+                                        size = Size(size.width, visibleBottom)
+                                    )
+
+                                    // Seamless bottom dissolve into screen background so glow never cuts abruptly
+                                    drawRect(
+                                        brush = auroraDissolveBrush,
+                                        size = Size(size.width, visibleBottom)
+                                    )
+                                }
+
+                                DisplayGlowStyle.NEON_FRAME -> {
+                                    val cornerPx = 30.dp.toPx()
+                                    val softWashAlpha = (0.15f * intensity).coerceIn(0f, 0.36f)
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0.20f to Color.Transparent,
+                                            0.58f to ambientPrimaryColor.copy(alpha = softWashAlpha),
+                                            0.86f to ambientPrimaryColor.copy(alpha = softWashAlpha * 0.45f),
+                                            1.0f to Color.Transparent
+                                        ),
+                                        size = Size(size.width, visibleBottom)
+                                    )
+
+                                    drawRect(
+                                        brush = neonDissolveBrush,
+                                        size = Size(size.width, visibleBottom)
+                                    )
+
+                                    val outerStrokePx = 5.0.dp.toPx()
+                                    val innerStrokePx = 1.6.dp.toPx()
+                                    val inset = 3.5.dp.toPx()
+                                    ambientBorderPath.reset()
+                                    ambientBorderPath.addRoundRect(
+                                        RoundRect(
+                                            left = inset,
+                                            top = -cornerPx,
+                                            right = size.width - inset,
+                                            bottom = visibleBottom - inset,
+                                            topLeftCornerRadius = CornerRadius.Zero,
+                                            topRightCornerRadius = CornerRadius.Zero,
+                                            bottomLeftCornerRadius = CornerRadius(
+                                                (cornerPx - inset).coerceAtLeast(0f),
+                                                (cornerPx - inset).coerceAtLeast(0f)
+                                            ),
+                                            bottomRightCornerRadius = CornerRadius(
+                                                (cornerPx - inset).coerceAtLeast(0f),
+                                                (cornerPx - inset).coerceAtLeast(0f)
+                                            )
                                         )
                                     )
-                                )
-                                val frameAlpha = (0.76f * intensity).coerceIn(0f, 0.95f)
-                                drawPath(
-                                    path = ambientBorderPath,
-                                    color = ambientPrimaryColor.copy(alpha = frameAlpha * 0.28f),
-                                    style = Stroke(width = outerStrokePx)
-                                )
-                                drawPath(
-                                    path = ambientBorderPath,
-                                    color = ambientPrimaryColor.copy(alpha = frameAlpha),
-                                    style = Stroke(width = innerStrokePx)
-                                )
-                            }
+                                    val frameAlpha = (0.76f * intensity).coerceIn(0f, 0.95f)
+                                    drawPath(
+                                        path = ambientBorderPath,
+                                        color = ambientPrimaryColor.copy(alpha = frameAlpha * 0.28f),
+                                        style = Stroke(width = outerStrokePx)
+                                    )
+                                    drawPath(
+                                        path = ambientBorderPath,
+                                        color = ambientPrimaryColor.copy(alpha = frameAlpha),
+                                        style = Stroke(width = innerStrokePx)
+                                    )
+                                }
 
-                            DisplayGlowStyle.BOTTOM_HORIZON -> {
-                                val horizonCenter = Offset(
-                                    x = size.width * (0.36f + 0.28f * ambientDrift),
-                                    y = visibleBottom * 0.66f
-                                )
-                                val horizonRadius = maxOf(size.width * 0.84f, visibleBottom * 0.64f)
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.0f to ambientPrimaryColor.copy(alpha = (0.38f * intensity).coerceIn(0f, 0.74f)),
-                                        0.42f to ambientPrimaryColor.copy(alpha = (0.20f * intensity).coerceIn(0f, 0.42f)),
-                                        0.76f to ambientPrimaryColor.copy(alpha = (0.05f * intensity).coerceIn(0f, 0.14f)),
-                                        1.0f to Color.Transparent,
+                                DisplayGlowStyle.BOTTOM_HORIZON -> {
+                                    val horizonCenter = Offset(
+                                        x = size.width * (0.36f + 0.28f * ambientDrift),
+                                        y = visibleBottom * 0.66f
+                                    )
+                                    val horizonRadius = maxOf(size.width * 0.84f, visibleBottom * 0.64f)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0.0f to ambientPrimaryColor.copy(alpha = (0.38f * intensity).coerceIn(0f, 0.74f)),
+                                            0.42f to ambientPrimaryColor.copy(alpha = (0.20f * intensity).coerceIn(0f, 0.42f)),
+                                            0.76f to ambientPrimaryColor.copy(alpha = (0.05f * intensity).coerceIn(0f, 0.14f)),
+                                            1.0f to Color.Transparent,
+                                            center = horizonCenter,
+                                            radius = horizonRadius
+                                        ),
                                         center = horizonCenter,
                                         radius = horizonRadius
-                                    ),
-                                    center = horizonCenter,
-                                    radius = horizonRadius
-                                )
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.20f to Color.Transparent,
-                                        0.52f to ambientPrimaryColor.copy(alpha = (0.15f * intensity).coerceIn(0f, 0.34f)),
-                                        0.68f to ambientPrimaryColor.copy(alpha = (0.25f * intensity).coerceIn(0f, 0.50f)),
-                                        0.88f to ambientPrimaryColor.copy(alpha = (0.06f * intensity).coerceIn(0f, 0.16f)),
-                                        1.0f to Color.Transparent
-                                    ),
-                                    size = Size(size.width, visibleBottom)
-                                )
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.60f to Color.Transparent,
-                                        0.79f to screenBackgroundColor.copy(alpha = 0.48f),
-                                        0.92f to screenBackgroundColor.copy(alpha = 0.88f),
-                                        1.0f to screenBackgroundColor
-                                    ),
-                                    size = Size(size.width, visibleBottom)
-                                )
+                                    )
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0.20f to Color.Transparent,
+                                            0.52f to ambientPrimaryColor.copy(alpha = (0.15f * intensity).coerceIn(0f, 0.34f)),
+                                            0.68f to ambientPrimaryColor.copy(alpha = (0.25f * intensity).coerceIn(0f, 0.50f)),
+                                            0.88f to ambientPrimaryColor.copy(alpha = (0.06f * intensity).coerceIn(0f, 0.16f)),
+                                            1.0f to Color.Transparent
+                                        ),
+                                        size = Size(size.width, visibleBottom)
+                                    )
+                                    drawRect(
+                                        brush = horizonDissolveBrush,
+                                        size = Size(size.width, visibleBottom)
+                                    )
+                                }
                             }
                         }
-                    }
 
                     val flash = errorFlash.value
                     val persist = persistentErrorAlpha
@@ -718,6 +724,7 @@ fun CalculatorDisplay(
                             ),
                             style = Stroke(width = strokePx)
                         )
+                    }
                     }
                 }
                 .onGloballyPositioned { displayRootCoordsRef[0] = it },
@@ -1598,12 +1605,26 @@ fun TopPullDownHistoryOverlay(
                                 .weight(1f, fill = false)
                                 .clipToBounds()
                         ) {
+                            val recentRecords = remember(history) { history.take(5) }
                             LazyColumn(
                                 modifier = Modifier.fillMaxWidth(),
                                 contentPadding = PaddingValues(top = 2.dp, bottom = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                items(history.take(5), key = { it.id }) { record ->
+                                items(
+                                    items = recentRecords,
+                                    key = { it.id },
+                                    contentType = { "top_history_row" }
+                                ) { record ->
+                                    val onCopyClick = remember(record.plainResult, onCopyResult) {
+                                        { onCopyResult(record.plainResult) }
+                                    }
+                                    val onExprClick = remember(record, onUseExpression) {
+                                        { onUseExpression(record) }
+                                    }
+                                    val onResultClick = remember(record, onUseResult) {
+                                        { onUseResult(record) }
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1618,7 +1639,7 @@ fun TopPullDownHistoryOverlay(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             IconButton(
-                                                onClick = { onCopyResult(record.plainResult) },
+                                                onClick = onCopyClick,
                                                 modifier = Modifier.size(32.dp)
                                             ) {
                                                 Icon(
@@ -1644,7 +1665,7 @@ fun TopPullDownHistoryOverlay(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(8.dp))
-                                                        .clickable { onUseExpression(record) }
+                                                        .clickable(onClick = onExprClick)
                                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                                 )
                                                 Text(
@@ -1659,7 +1680,7 @@ fun TopPullDownHistoryOverlay(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(8.dp))
-                                                        .clickable { onUseResult(record) }
+                                                        .clickable(onClick = onResultClick)
                                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                                 )
                                             }

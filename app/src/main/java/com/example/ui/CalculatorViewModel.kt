@@ -37,14 +37,20 @@ import com.example.domain.math.ExpressionEvaluator
 import com.example.domain.math.FormattedNumber
 import com.example.domain.math.MathErrorType
 import com.example.domain.math.NumberFormatter
+import androidx.compose.runtime.Immutable
 import com.example.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -56,6 +62,17 @@ enum class FeedbackPermissionTarget {
     BOTH
 }
 
+@Immutable
+data class AppRootConfig(
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val useDynamicColor: Boolean = true,
+    val dynamicColorSource: DynamicColorSource = DynamicColorSource.PRIMARY,
+    val dynamicColorVibrancy: DynamicColorVibrancy = DynamicColorVibrancy.BALANCED,
+    val customAccentArgb: Long = DEFAULT_CUSTOM_ACCENT_ARGB
+)
+
+@Immutable
 data class CalculatorUiState(
     val rawExpression: String = "",
     val formattedExpression: String = "",
@@ -367,6 +384,55 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         )
     )
 
+    val appRootConfig: StateFlow<AppRootConfig> = _optimisticPrefs
+        .map { prefs ->
+            AppRootConfig(
+                themeMode = prefs.themeMode,
+                appLanguage = prefs.appLanguage,
+                useDynamicColor = prefs.useDynamicColor,
+                dynamicColorSource = prefs.dynamicColorSource,
+                dynamicColorVibrancy = prefs.dynamicColorVibrancy,
+                customAccentArgb = prefs.customAccentArgb
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AppRootConfig(
+                themeMode = initialPrefs.themeMode,
+                appLanguage = initialPrefs.appLanguage,
+                useDynamicColor = initialPrefs.useDynamicColor,
+                dynamicColorSource = initialPrefs.dynamicColorSource,
+                dynamicColorVibrancy = initialPrefs.dynamicColorVibrancy,
+                customAccentArgb = initialPrefs.customAccentArgb
+            )
+        )
+
+    private val pendingPrefWrites = linkedMapOf<String, Pair<Job, suspend () -> Unit>>()
+
+    private fun persistDebounced(
+        key: String,
+        delayMs: Long = 240L,
+        block: suspend () -> Unit
+    ) {
+        pendingPrefWrites[key]?.first?.cancel()
+        val job = viewModelScope.launch {
+            delay(delayMs)
+            pendingPrefWrites.remove(key)
+            withContext(NonCancellable) {
+                block()
+            }
+        }
+        pendingPrefWrites[key] = job to block
+    }
+
+    private fun cancelAllPendingPrefWrites() {
+        val entries = pendingPrefWrites.values.toList()
+        pendingPrefWrites.clear()
+        entries.forEach { (job, _) -> job.cancel() }
+    }
+
     fun playSound(type: CalcSoundType) {
         val prefs = _optimisticPrefs.value
         soundEngine.play(type, prefs.isSoundEnabled, prefs.soundVolume)
@@ -387,6 +453,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     override fun onCleared() {
+        val remaining = pendingPrefWrites.values.toList()
+        pendingPrefWrites.clear()
+        if (remaining.isNotEmpty()) {
+            remaining.forEach { (job, _) -> job.cancel() }
+            CoroutineScope(Dispatchers.IO).launch {
+                remaining.forEach { (_, block) ->
+                    runCatching { block() }
+                }
+            }
+        }
         soundEngine.release()
         super.onCleared()
     }
@@ -832,7 +908,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = volume.coerceIn(0.05f, 1.0f)
         hasUserModifiedSoundVolume = true
         _optimisticPrefs.update { it.copy(soundVolume = clamped) }
-        viewModelScope.launch {
+        persistDebounced("soundVolume") {
             prefsRepository.setSoundVolume(clamped)
         }
     }
@@ -903,7 +979,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = strength.coerceIn(0.15f, 1.0f)
         hasUserModifiedHapticStrength = true
         _optimisticPrefs.update { it.copy(hapticStrength = clamped) }
-        viewModelScope.launch {
+        persistDebounced("hapticStrength") {
             prefsRepository.setHapticStrength(clamped)
         }
     }
@@ -912,7 +988,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = durationMs.coerceIn(4, 40)
         hasUserModifiedHapticDuration = true
         _optimisticPrefs.update { it.copy(hapticDurationMs = clamped) }
-        viewModelScope.launch {
+        persistDebounced("hapticDurationMs") {
             prefsRepository.setHapticDurationMs(clamped)
         }
     }
@@ -988,7 +1064,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     fun setCustomAccentArgb(argb: Long) {
         hasUserModifiedCustomAccent = true
         _optimisticPrefs.update { it.copy(customAccentArgb = argb) }
-        viewModelScope.launch {
+        persistDebounced("customAccentArgb") {
             prefsRepository.setCustomAccentArgb(argb)
         }
     }
@@ -1045,7 +1121,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = scale.coerceIn(0.80f, 1.18f)
         hasUserModifiedKeypadScale = true
         _optimisticPrefs.update { it.copy(keypadScale = clamped) }
-        viewModelScope.launch {
+        persistDebounced("keypadScale") {
             prefsRepository.setKeypadScale(clamped)
         }
     }
@@ -1054,7 +1130,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = scale.coerceIn(0.78f, 1.25f)
         hasUserModifiedFxScale = true
         _optimisticPrefs.update { it.copy(fxScale = clamped) }
-        viewModelScope.launch {
+        persistDebounced("fxScale") {
             prefsRepository.setFxScale(clamped)
         }
     }
@@ -1071,7 +1147,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = intensity.coerceIn(0.35f, 1.65f)
         hasUserModifiedGlowIntensity = true
         _optimisticPrefs.update { it.copy(glowIntensity = clamped) }
-        viewModelScope.launch {
+        persistDebounced("glowIntensity") {
             prefsRepository.setGlowIntensity(clamped)
         }
     }
@@ -1152,7 +1228,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val clamped = intensity.coerceIn(0.40f, 2.0f)
         hasUserModifiedDisplayGlowIntensity = true
         _optimisticPrefs.update { it.copy(displayGlowIntensity = clamped) }
-        viewModelScope.launch {
+        persistDebounced("displayGlowIntensity") {
             prefsRepository.setDisplayGlowIntensity(clamped)
         }
     }
@@ -1174,7 +1250,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 displayGlowColorPreset = GlowColorPreset.CUSTOM
             )
         }
-        viewModelScope.launch {
+        persistDebounced("displayGlowCustomArgb") {
             prefsRepository.setDisplayGlowCustomArgb(argb)
         }
     }
@@ -1188,6 +1264,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun resetCustomizationsToDefaults() {
+        cancelAllPendingPrefWrites()
         hasUserModifiedSoundVolume = true
         hasUserModifiedHapticIntensity = true
         hasUserModifiedHapticStyle = true

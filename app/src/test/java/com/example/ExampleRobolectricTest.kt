@@ -19,10 +19,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.CalculatorUiState
 import com.example.ui.components.PanelLayoutPreviewCard
@@ -175,5 +177,82 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("settings_layout_preview_toggle_fx").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("fx згорнуто").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `settings bottom sheet scrolls smoothly through grouped slices and switches design tabs`() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val ukCfg = Configuration(baseContext.resources.configuration).apply {
+            setLocale(Locale.forLanguageTag("uk"))
+        }
+        val ukCtx = baseContext.createConfigurationContext(ukCfg)
+        var designTab by mutableStateOf(0)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalAppLocaleConfig provides AppLocaleResources(ukCfg, ukCtx)
+            ) {
+                WithLocalizedResources {
+                    ExpressiveCalcTheme {
+                        com.example.ui.components.SettingsBottomSheet(
+                            state = CalculatorUiState(
+                                settingsDesignTab = designTab,
+                                ambientDisplayGlow = true,
+                                pressSparksEnabled = true
+                            ),
+                            onDismiss = {},
+                            onSaveScrollPosition = { _, _ -> },
+                            onToggleVibrationExpanded = {},
+                            onToggleDynamicColorExpanded = {},
+                            onSelectDesignTab = { designTab = it },
+                            onSelectAppLanguage = {},
+                            onToggleSound = {},
+                            onChangeSoundVolume = {},
+                            onPreviewSoundVolume = {},
+                            onToggleVibration = {},
+                            onSelectHapticIntensity = {},
+                            onToggleHapticAccentEquals = {},
+                            onTestHaptic = {},
+                            onSelectThemeMode = {},
+                            onToggleDynamicColor = {},
+                            onSelectDynamicColorSource = {},
+                            onSelectDynamicColorVibrancy = {},
+                            onToggleColorTintOperators = {},
+                            onToggleColorTintUtilities = {},
+                            onToggleColorTintDigits = {},
+                            onToggleColorTintFx = {},
+                            onSelectCustomAccentArgb = {},
+                            onSelectButtonShape = {},
+                            onChangeKeypadScale = {},
+                            onChangeFxScale = {},
+                            onSelectGlowTarget = {},
+                            onChangeGlowIntensity = {},
+                            onSelectResultAnimStyle = {},
+                            onTogglePressSparks = {},
+                            onSelectExpressiveTouchStyle = {},
+                            onToggleGlowBreathing = {},
+                            onToggleLivePreview = {},
+                            onToggleAmbientDisplayGlow = {},
+                            onSelectDisplayGlowStyle = {},
+                            onChangeDisplayGlowIntensity = {},
+                            onSelectDisplayGlowColorPreset = {},
+                            onSelectDisplayGlowCustomArgb = {},
+                            onResetDefaults = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_modal_sheet").assertIsDisplayed()
+        composeTestRule.onNode(hasScrollToKeyAction()).performScrollToKey("design_tabs")
+        composeTestRule.onNodeWithTag("settings_design_tab_shape").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(hasScrollToKeyAction()).performScrollToKey("design_keypad_scale")
+        composeTestRule.onNodeWithTag("settings_keypad_scale_slider").assertIsDisplayed()
+        composeTestRule.onNode(hasScrollToKeyAction()).performScrollToKey("section_reset")
+        composeTestRule.onNodeWithTag("settings_reset_defaults_button").assertIsDisplayed()
     }
 }

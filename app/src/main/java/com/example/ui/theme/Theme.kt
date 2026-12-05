@@ -140,13 +140,23 @@ fun ExpressiveCalcTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
+        val lastAppliedBgArgb = remember { intArrayOf(Int.MIN_VALUE) }
+        val lastAppliedLightBars = remember { intArrayOf(-1) }
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                window.setBackgroundDrawable(targetColorScheme.background.toArgb().toDrawable())
-                val insetsController = WindowCompat.getInsetsController(window, view)
-                insetsController.isAppearanceLightStatusBars = !darkTheme
-                insetsController.isAppearanceLightNavigationBars = !darkTheme
+                val bgArgb = targetColorScheme.background.toArgb()
+                if (lastAppliedBgArgb[0] != bgArgb) {
+                    lastAppliedBgArgb[0] = bgArgb
+                    window.setBackgroundDrawable(bgArgb.toDrawable())
+                }
+                val lightFlag = if (!darkTheme) 1 else 0
+                if (lastAppliedLightBars[0] != lightFlag) {
+                    lastAppliedLightBars[0] = lightFlag
+                    val insetsController = WindowCompat.getInsetsController(window, view)
+                    insetsController.isAppearanceLightStatusBars = !darkTheme
+                    insetsController.isAppearanceLightNavigationBars = !darkTheme
+                }
             }
         }
     }
@@ -158,13 +168,11 @@ fun ExpressiveCalcTheme(
     )
 }
 
-private fun hsvColor(hue: Float, sat: Float, value: Float): Color {
-    val h = ((hue % 360f) + 360f) % 360f
-    return Color(
-        android.graphics.Color.HSVToColor(
-            floatArrayOf(h, sat.coerceIn(0f, 1f), value.coerceIn(0f, 1f))
-        )
-    )
+private fun hsvColor(hue: Float, sat: Float, value: Float, scratch: FloatArray = FloatArray(3)): Color {
+    scratch[0] = ((hue % 360f) + 360f) % 360f
+    scratch[1] = sat.coerceIn(0f, 1f)
+    scratch[2] = value.coerceIn(0f, 1f)
+    return Color(android.graphics.Color.HSVToColor(scratch))
 }
 
 private fun contrastTextFor(bg: Color): Color {
@@ -277,12 +285,12 @@ fun buildCustomColorScheme(seedColor: Color, darkTheme: Boolean): ColorScheme {
     val tertiaryHue = (primaryHue - 18f + 360f) % 360f
 
     return if (darkTheme) {
-        val primary = hsvColor(primaryHue, (sat * 0.54f).coerceIn(0.28f, 0.62f), 0.94f)
-        val primaryContainer = hsvColor(primaryHue, (sat * 0.80f).coerceIn(0.45f, 0.86f), 0.48f)
-        val secondary = hsvColor(secondaryHue, (sat * 0.44f).coerceIn(0.24f, 0.52f), 0.88f)
-        val secondaryContainer = hsvColor(secondaryHue, (sat * 0.56f).coerceIn(0.30f, 0.64f), 0.36f)
-        val tertiary = hsvColor(tertiaryHue, (sat * 0.50f).coerceIn(0.28f, 0.58f), 0.92f)
-        val tertiaryContainer = hsvColor(tertiaryHue, (sat * 0.68f).coerceIn(0.38f, 0.72f), 0.44f)
+        val primary = hsvColor(primaryHue, (sat * 0.54f).coerceIn(0.28f, 0.62f), 0.94f, hsv)
+        val primaryContainer = hsvColor(primaryHue, (sat * 0.80f).coerceIn(0.45f, 0.86f), 0.48f, hsv)
+        val secondary = hsvColor(secondaryHue, (sat * 0.44f).coerceIn(0.24f, 0.52f), 0.88f, hsv)
+        val secondaryContainer = hsvColor(secondaryHue, (sat * 0.56f).coerceIn(0.30f, 0.64f), 0.36f, hsv)
+        val tertiary = hsvColor(tertiaryHue, (sat * 0.50f).coerceIn(0.28f, 0.58f), 0.92f, hsv)
+        val tertiaryContainer = hsvColor(tertiaryHue, (sat * 0.68f).coerceIn(0.38f, 0.72f), 0.44f, hsv)
 
         darkColorScheme(
             primary = primary,
@@ -297,19 +305,19 @@ fun buildCustomColorScheme(seedColor: Color, darkTheme: Boolean): ColorScheme {
             onTertiary = contrastTextFor(tertiary),
             tertiaryContainer = tertiaryContainer,
             onTertiaryContainer = contrastTextFor(tertiaryContainer),
-            background = hsvColor(primaryHue, (sat * 0.22f).coerceIn(0.14f, 0.24f), 0.085f),
+            background = hsvColor(primaryHue, (sat * 0.22f).coerceIn(0.14f, 0.24f), 0.085f, hsv),
             onBackground = Color(0xFFEAE8F0),
-            surface = hsvColor(primaryHue, (sat * 0.22f).coerceIn(0.14f, 0.24f), 0.085f),
+            surface = hsvColor(primaryHue, (sat * 0.22f).coerceIn(0.14f, 0.24f), 0.085f, hsv),
             onSurface = Color(0xFFEAE8F0),
-            surfaceVariant = hsvColor(primaryHue, (sat * 0.26f).coerceIn(0.16f, 0.30f), 0.30f),
+            surfaceVariant = hsvColor(primaryHue, (sat * 0.26f).coerceIn(0.16f, 0.30f), 0.30f, hsv),
             onSurfaceVariant = Color(0xFFCACBD6),
-            outline = hsvColor(primaryHue, (sat * 0.18f).coerceIn(0.12f, 0.22f), 0.58f),
-            outlineVariant = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.16f, 0.28f), 0.30f),
-            surfaceContainerLowest = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.15f, 0.26f), 0.06f),
-            surfaceContainerLow = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.16f, 0.28f), 0.125f),
-            surfaceContainer = hsvColor(primaryHue, (sat * 0.26f).coerceIn(0.18f, 0.30f), 0.16f),
-            surfaceContainerHigh = hsvColor(primaryHue, (sat * 0.30f).coerceIn(0.20f, 0.34f), 0.20f),
-            surfaceContainerHighest = hsvColor(primaryHue, (sat * 0.34f).coerceIn(0.22f, 0.38f), 0.25f),
+            outline = hsvColor(primaryHue, (sat * 0.18f).coerceIn(0.12f, 0.22f), 0.58f, hsv),
+            outlineVariant = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.16f, 0.28f), 0.30f, hsv),
+            surfaceContainerLowest = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.15f, 0.26f), 0.06f, hsv),
+            surfaceContainerLow = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.16f, 0.28f), 0.125f, hsv),
+            surfaceContainer = hsvColor(primaryHue, (sat * 0.26f).coerceIn(0.18f, 0.30f), 0.16f, hsv),
+            surfaceContainerHigh = hsvColor(primaryHue, (sat * 0.30f).coerceIn(0.20f, 0.34f), 0.20f, hsv),
+            surfaceContainerHighest = hsvColor(primaryHue, (sat * 0.34f).coerceIn(0.22f, 0.38f), 0.25f, hsv),
             error = ExpressiveErrorDark,
             onError = ExpressiveOnErrorDark,
             errorContainer = ExpressiveErrorContainerDark,
@@ -319,12 +327,12 @@ fun buildCustomColorScheme(seedColor: Color, darkTheme: Boolean): ColorScheme {
         val isBrightHue = primaryHue in 42f..182f
         val primaryVal = if (isBrightHue) 0.46f else 0.60f
         val tertiaryVal = if (tertiaryHue in 42f..182f) 0.46f else 0.54f
-        val primary = hsvColor(primaryHue, (sat * 0.86f).coerceIn(0.48f, 0.92f), primaryVal)
-        val primaryContainer = hsvColor(primaryHue, (sat * 0.30f).coerceIn(0.18f, 0.38f), 0.94f)
-        val secondary = hsvColor(secondaryHue, (sat * 0.58f).coerceIn(0.32f, 0.66f), 0.46f)
-        val secondaryContainer = hsvColor(secondaryHue, (sat * 0.30f).coerceIn(0.18f, 0.36f), 0.90f)
-        val tertiary = hsvColor(tertiaryHue, (sat * 0.66f).coerceIn(0.38f, 0.74f), tertiaryVal)
-        val tertiaryContainer = hsvColor(tertiaryHue, (sat * 0.32f).coerceIn(0.20f, 0.40f), 0.92f)
+        val primary = hsvColor(primaryHue, (sat * 0.86f).coerceIn(0.48f, 0.92f), primaryVal, hsv)
+        val primaryContainer = hsvColor(primaryHue, (sat * 0.30f).coerceIn(0.18f, 0.38f), 0.94f, hsv)
+        val secondary = hsvColor(secondaryHue, (sat * 0.58f).coerceIn(0.32f, 0.66f), 0.46f, hsv)
+        val secondaryContainer = hsvColor(secondaryHue, (sat * 0.30f).coerceIn(0.18f, 0.36f), 0.90f, hsv)
+        val tertiary = hsvColor(tertiaryHue, (sat * 0.66f).coerceIn(0.38f, 0.74f), tertiaryVal, hsv)
+        val tertiaryContainer = hsvColor(tertiaryHue, (sat * 0.32f).coerceIn(0.20f, 0.40f), 0.92f, hsv)
 
         lightColorScheme(
             primary = primary,
@@ -339,19 +347,19 @@ fun buildCustomColorScheme(seedColor: Color, darkTheme: Boolean): ColorScheme {
             onTertiary = contrastTextFor(tertiary),
             tertiaryContainer = tertiaryContainer,
             onTertiaryContainer = contrastTextFor(tertiaryContainer),
-            background = hsvColor(primaryHue, (sat * 0.14f).coerceIn(0.08f, 0.16f), 0.935f),
+            background = hsvColor(primaryHue, (sat * 0.14f).coerceIn(0.08f, 0.16f), 0.935f, hsv),
             onBackground = Color(0xFF1A1B22),
-            surface = hsvColor(primaryHue, (sat * 0.14f).coerceIn(0.08f, 0.16f), 0.935f),
+            surface = hsvColor(primaryHue, (sat * 0.14f).coerceIn(0.08f, 0.16f), 0.935f, hsv),
             onSurface = Color(0xFF1A1B22),
-            surfaceVariant = hsvColor(primaryHue, (sat * 0.20f).coerceIn(0.13f, 0.24f), 0.86f),
+            surfaceVariant = hsvColor(primaryHue, (sat * 0.20f).coerceIn(0.13f, 0.24f), 0.86f, hsv),
             onSurfaceVariant = Color(0xFF42434E),
-            outline = hsvColor(primaryHue, (sat * 0.16f).coerceIn(0.12f, 0.20f), 0.48f),
-            outlineVariant = hsvColor(primaryHue, (sat * 0.20f).coerceIn(0.14f, 0.24f), 0.76f),
-            surfaceContainerLowest = hsvColor(primaryHue, (sat * 0.10f).coerceIn(0.06f, 0.12f), 0.97f),
-            surfaceContainerLow = hsvColor(primaryHue, (sat * 0.16f).coerceIn(0.10f, 0.18f), 0.905f),
-            surfaceContainer = hsvColor(primaryHue, (sat * 0.18f).coerceIn(0.12f, 0.22f), 0.88f),
-            surfaceContainerHigh = hsvColor(primaryHue, (sat * 0.22f).coerceIn(0.14f, 0.26f), 0.85f),
-            surfaceContainerHighest = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.16f, 0.28f), 0.82f),
+            outline = hsvColor(primaryHue, (sat * 0.16f).coerceIn(0.12f, 0.20f), 0.48f, hsv),
+            outlineVariant = hsvColor(primaryHue, (sat * 0.20f).coerceIn(0.14f, 0.24f), 0.76f, hsv),
+            surfaceContainerLowest = hsvColor(primaryHue, (sat * 0.10f).coerceIn(0.06f, 0.12f), 0.97f, hsv),
+            surfaceContainerLow = hsvColor(primaryHue, (sat * 0.16f).coerceIn(0.10f, 0.18f), 0.905f, hsv),
+            surfaceContainer = hsvColor(primaryHue, (sat * 0.18f).coerceIn(0.12f, 0.22f), 0.88f, hsv),
+            surfaceContainerHigh = hsvColor(primaryHue, (sat * 0.22f).coerceIn(0.14f, 0.26f), 0.85f, hsv),
+            surfaceContainerHighest = hsvColor(primaryHue, (sat * 0.24f).coerceIn(0.16f, 0.28f), 0.82f, hsv),
             error = ExpressiveErrorLight,
             onError = ExpressiveOnErrorLight,
             errorContainer = ExpressiveErrorContainerLight,

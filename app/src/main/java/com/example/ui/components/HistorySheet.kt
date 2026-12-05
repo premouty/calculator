@@ -152,7 +152,10 @@ fun FullHistoryBottomSheet(
                     contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
                 ) {
                     groupedHistory.forEach { (groupTitle, itemsInGroup) ->
-                        item(key = "header_$groupTitle") {
+                        item(
+                            key = "header_$groupTitle",
+                            contentType = "history_header"
+                        ) {
                             Text(
                                 text = groupTitle,
                                 style = MaterialTheme.typography.labelMedium,
@@ -162,18 +165,24 @@ fun FullHistoryBottomSheet(
                         }
                         items(
                             items = itemsInGroup,
-                            key = { it.id }
+                            key = { it.id },
+                            contentType = { "history_record" }
                         ) { record ->
+                            val onUseExpr = remember(record, onUseExpression) { { onUseExpression(record) } }
+                            val onUseRes = remember(record, onUseResult) { { onUseResult(record) } }
+                            val onCopy = remember(record.plainResult, onCopyResult) { { onCopyResult(record.plainResult) } }
+                            val onInspect = remember(record, onInspectBigNumber) {
+                                { onInspectBigNumber(record.expression, record.plainResult) }
+                            }
+                            val onDelete = remember(record.id, onDeleteRecord) { { onDeleteRecord(record.id) } }
                             Box(modifier = Modifier.animateItem()) {
                                 HistoryRecordCard(
                                     record = record,
-                                    onUseExpression = { onUseExpression(record) },
-                                    onUseResult = { onUseResult(record) },
-                                    onCopyResult = { onCopyResult(record.plainResult) },
-                                    onInspectBigNumber = {
-                                        onInspectBigNumber(record.expression, record.plainResult)
-                                    },
-                                    onDelete = { onDeleteRecord(record.id) }
+                                    onUseExpression = onUseExpr,
+                                    onUseResult = onUseRes,
+                                    onCopyResult = onCopy,
+                                    onInspectBigNumber = onInspect,
+                                    onDelete = onDelete
                                 )
                             }
                         }

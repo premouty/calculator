@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val calculatorViewModel: CalculatorViewModel = viewModel()
-            val uiState by calculatorViewModel.uiState.collectAsStateWithLifecycle()
+            val rootConfig by calculatorViewModel.appRootConfig.collectAsStateWithLifecycle()
             val activityScope = rememberCoroutineScope()
 
             var switchingTargetLanguage by remember { mutableStateOf<AppLanguage?>(null) }
@@ -127,43 +127,46 @@ class MainActivity : ComponentActivity() {
             var languageSwitchJob by remember { mutableStateOf<Job?>(null) }
             val languageOverlayProgress = remember { Animatable(0f) }
 
-            val requestAppLanguageChange: (AppLanguage) -> Unit = { newLanguage ->
-                if (newLanguage != uiState.appLanguage && switchingTargetLanguage != newLanguage) {
-                    languageSwitchJob?.cancel()
-                    languageSwitchJob = activityScope.launch {
-                        try {
-                            switchingTargetLanguage = newLanguage
-                            isLanguageReady = false
-                            isLanguageExiting = false
-                            languageOverlayProgress.snapTo(0f)
-                            languageOverlayProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = 200,
-                                    easing = FastOutSlowInEasing
+            val requestAppLanguageChange: (AppLanguage) -> Unit = remember(calculatorViewModel, activityScope) {
+                { newLanguage ->
+                    val currentLanguage = calculatorViewModel.appRootConfig.value.appLanguage
+                    if (newLanguage != currentLanguage && switchingTargetLanguage != newLanguage) {
+                        languageSwitchJob?.cancel()
+                        languageSwitchJob = activityScope.launch {
+                            try {
+                                switchingTargetLanguage = newLanguage
+                                isLanguageReady = false
+                                isLanguageExiting = false
+                                languageOverlayProgress.snapTo(0f)
+                                languageOverlayProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(
+                                        durationMillis = 200,
+                                        easing = FastOutSlowInEasing
+                                    )
                                 )
-                            )
-                            calculatorViewModel.setAppLanguage(newLanguage)
-                            localeReloadEpoch += 1
-                            withFrameNanos { }
-                            withFrameNanos { }
-                            delay(200L)
-                            isLanguageReady = true
-                            delay(210L)
-                            isLanguageExiting = true
-                            languageOverlayProgress.animateTo(
-                                targetValue = 0f,
-                                animationSpec = tween(
-                                    durationMillis = 240,
-                                    easing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+                                calculatorViewModel.setAppLanguage(newLanguage)
+                                localeReloadEpoch += 1
+                                withFrameNanos { }
+                                withFrameNanos { }
+                                delay(200L)
+                                isLanguageReady = true
+                                delay(210L)
+                                isLanguageExiting = true
+                                languageOverlayProgress.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = tween(
+                                        durationMillis = 240,
+                                        easing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+                                    )
                                 )
-                            )
-                        } finally {
-                            switchingTargetLanguage = null
-                            isLanguageReady = false
-                            isLanguageExiting = false
-                            languageOverlayProgress.snapTo(0f)
-                            languageSwitchJob = null
+                            } finally {
+                                switchingTargetLanguage = null
+                                isLanguageReady = false
+                                isLanguageExiting = false
+                                languageOverlayProgress.snapTo(0f)
+                                languageSwitchJob = null
+                            }
                         }
                     }
                 }
@@ -173,8 +176,8 @@ class MainActivity : ComponentActivity() {
             val systemLocales = remember(baseConfiguration) {
                 Resources.getSystem().configuration.locales
             }
-            val targetLocale = remember(uiState.appLanguage, systemLocales) {
-                resolveTargetLocale(uiState.appLanguage, systemLocales)
+            val targetLocale = remember(rootConfig.appLanguage, systemLocales) {
+                resolveTargetLocale(rootConfig.appLanguage, systemLocales)
             }
             val localizedConfiguration = remember(baseConfiguration, targetLocale) {
                 Configuration(baseConfiguration).apply {
@@ -207,11 +210,11 @@ class MainActivity : ComponentActivity() {
                 LocalContext provides localizedContext
             ) {
                 ExpressiveCalcTheme(
-                    themeMode = uiState.themeMode,
-                    dynamicColor = uiState.useDynamicColor,
-                    dynamicColorSource = uiState.dynamicColorSource,
-                    dynamicColorVibrancy = uiState.dynamicColorVibrancy,
-                    customAccentArgb = uiState.customAccentArgb
+                    themeMode = rootConfig.themeMode,
+                    dynamicColor = rootConfig.useDynamicColor,
+                    dynamicColorSource = rootConfig.dynamicColorSource,
+                    dynamicColorVibrancy = rootConfig.dynamicColorVibrancy,
+                    customAccentArgb = rootConfig.customAccentArgb
                 ) {
                     Box(
                         modifier = Modifier
@@ -225,8 +228,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                     ) {
-                        CalculatorScreen(
-                            state = uiState,
+                        CalculatorScreenHost(
                             viewModel = calculatorViewModel,
                             onSelectAppLanguage = requestAppLanguageChange,
                             localeReloadKey = localeReloadEpoch
@@ -244,6 +246,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @androidx.compose.runtime.Composable
+    private fun CalculatorScreenHost(
+        viewModel: CalculatorViewModel,
+        onSelectAppLanguage: (AppLanguage) -> Unit,
+        localeReloadKey: Int
+    ) {
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        CalculatorScreen(
+            state = uiState,
+            viewModel = viewModel,
+            onSelectAppLanguage = onSelectAppLanguage,
+            localeReloadKey = localeReloadKey
+        )
     }
 
     private fun resolveTargetLocale(appLanguage: AppLanguage, systemLocales: LocaleList): Locale {

@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -96,8 +97,48 @@ internal class GlowPaintCache {
         strokeCap = android.graphics.Paint.Cap.ROUND
         strokeJoin = android.graphics.Paint.Join.ROUND
     }
-    var lastBlurRadius: Float = -1f
-    var lastStrokeBlurRadius: Float = -1f
+    var lastFillBucket: Int = -1
+    var lastStrokeBucket: Int = -1
+    private val fillKeys = IntArray(8) { -1 }
+    private val fillFilters = arrayOfNulls<BlurMaskFilter>(8)
+    private var fillCursor = 0
+    private val strokeKeys = IntArray(8) { -1 }
+    private val strokeFilters = arrayOfNulls<BlurMaskFilter>(8)
+    private var strokeCursor = 0
+
+    fun ensureFillBlur(blurRadiusPx: Float) {
+        val bucket = (((blurRadiusPx.coerceAtLeast(1f) / 3f) + 0.5f).toInt() * 3).coerceAtLeast(1)
+        if (bucket == lastFillBucket) return
+        lastFillBucket = bucket
+        for (i in 0 until 8) {
+            if (fillKeys[i] == bucket) {
+                paint.maskFilter = fillFilters[i]
+                return
+            }
+        }
+        val filter = BlurMaskFilter(bucket.toFloat(), BlurMaskFilter.Blur.NORMAL)
+        fillKeys[fillCursor] = bucket
+        fillFilters[fillCursor] = filter
+        fillCursor = (fillCursor + 1) and 7
+        paint.maskFilter = filter
+    }
+
+    fun ensureStrokeBlur(blurRadiusPx: Float) {
+        val bucket = (((blurRadiusPx.coerceAtLeast(1f) / 3f) + 0.5f).toInt() * 3).coerceAtLeast(1)
+        if (bucket == lastStrokeBucket) return
+        lastStrokeBucket = bucket
+        for (i in 0 until 8) {
+            if (strokeKeys[i] == bucket) {
+                strokePaint.maskFilter = strokeFilters[i]
+                return
+            }
+        }
+        val filter = BlurMaskFilter(bucket.toFloat(), BlurMaskFilter.Blur.NORMAL)
+        strokeKeys[strokeCursor] = bucket
+        strokeFilters[strokeCursor] = filter
+        strokeCursor = (strokeCursor + 1) and 7
+        strokePaint.maskFilter = filter
+    }
 }
 
 internal fun DrawScope.drawSmoothBacklight(
@@ -113,11 +154,7 @@ internal fun DrawScope.drawSmoothBacklight(
     if (clampedAlpha <= 0.002f) return
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val safeBlur = blurRadiusPx.coerceAtLeast(1f)
-        if (abs(safeBlur - cache.lastBlurRadius) >= 0.75f) {
-            cache.paint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
-            cache.lastBlurRadius = safeBlur
-        }
+        cache.ensureFillBlur(blurRadiusPx)
         cache.paint.color = color.copy(alpha = clampedAlpha).toArgb()
         val c = (cornerRadiusPx + expandPx * cornerExpandRatio).coerceAtLeast(0f)
         drawIntoCanvas { canvas ->
@@ -325,89 +362,98 @@ fun ExpressiveCalcButton(
         label = "button_scale"
     )
 
-    val backgroundColor = MaterialTheme.colorScheme.background
+    val colorScheme = MaterialTheme.colorScheme
+    val backgroundColor = colorScheme.background
     val isDarkTheme = remember(backgroundColor) { backgroundColor.luminance() < 0.5f }
-    val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryContainerColor = colorScheme.primaryContainer
+    val tertiaryColor = colorScheme.tertiary
+    val primaryColor = colorScheme.primary
 
-    val restingContainerColor = when (role) {
-        CalcButtonRole.DIGIT -> if (colorTintEnabled) {
-            lerp(
-                MaterialTheme.colorScheme.surfaceContainerHigh,
-                primaryContainerColor,
-                if (isDarkTheme) 0.30f else 0.36f
-            )
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+    val restingContainerColor = remember(role, colorTintEnabled, isDarkTheme, colorScheme) {
+        when (role) {
+            CalcButtonRole.DIGIT -> if (colorTintEnabled) {
+                lerp(
+                    colorScheme.surfaceContainerHigh,
+                    primaryContainerColor,
+                    if (isDarkTheme) 0.30f else 0.36f
+                )
+            } else {
+                colorScheme.surfaceContainerHigh
+            }
+            CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
+                colorScheme.secondaryContainer
+            } else {
+                colorScheme.surfaceContainerHighest
+            }
+            CalcButtonRole.UTILITY -> if (colorTintEnabled) {
+                colorScheme.tertiaryContainer
+            } else {
+                colorScheme.surfaceContainerHighest
+            }
+            CalcButtonRole.EQUALS -> primaryColor
+            CalcButtonRole.SCIENTIFIC -> colorScheme.surfaceContainer
+            CalcButtonRole.SCIENTIFIC_ACTIVE -> primaryContainerColor
         }
-        CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        }
-        CalcButtonRole.UTILITY -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.tertiaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        }
-        CalcButtonRole.EQUALS -> MaterialTheme.colorScheme.primary
-        CalcButtonRole.SCIENTIFIC -> MaterialTheme.colorScheme.surfaceContainer
-        CalcButtonRole.SCIENTIFIC_ACTIVE -> MaterialTheme.colorScheme.primaryContainer
     }
-    val pressedContainerColor = when (role) {
-        CalcButtonRole.DIGIT -> if (colorTintEnabled) {
-            lerp(
-                MaterialTheme.colorScheme.surfaceContainerHighest,
-                primaryContainerColor,
-                if (isDarkTheme) 0.45f else 0.52f
-            )
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
+    val pressedContainerColor = remember(role, colorTintEnabled, isDarkTheme, colorScheme) {
+        when (role) {
+            CalcButtonRole.DIGIT -> if (colorTintEnabled) {
+                lerp(
+                    colorScheme.surfaceContainerHighest,
+                    primaryContainerColor,
+                    if (isDarkTheme) 0.45f else 0.52f
+                )
+            } else {
+                colorScheme.surfaceContainerHighest
+            }
+            CalcButtonRole.SCIENTIFIC -> colorScheme.surfaceContainerHighest
+            CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
+                colorScheme.secondary
+            } else {
+                colorScheme.surfaceContainerHigh
+            }
+            CalcButtonRole.UTILITY -> if (colorTintEnabled) {
+                tertiaryColor
+            } else {
+                colorScheme.surfaceContainerHigh
+            }
+            CalcButtonRole.EQUALS -> primaryColor
+            CalcButtonRole.SCIENTIFIC_ACTIVE -> primaryContainerColor
         }
-        CalcButtonRole.SCIENTIFIC -> MaterialTheme.colorScheme.surfaceContainerHighest
-        CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.secondary
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-        CalcButtonRole.UTILITY -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.tertiary
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-        CalcButtonRole.EQUALS -> MaterialTheme.colorScheme.primary
-        CalcButtonRole.SCIENTIFIC_ACTIVE -> MaterialTheme.colorScheme.primaryContainer
     }
 
-    val restingContentColor = when (role) {
-        CalcButtonRole.DIGIT -> MaterialTheme.colorScheme.onSurface
-        CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
+    val restingContentColor = remember(role, colorTintEnabled, colorScheme) {
+        when (role) {
+            CalcButtonRole.DIGIT -> colorScheme.onSurface
+            CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
+                colorScheme.onSecondaryContainer
+            } else {
+                colorScheme.onSurface
+            }
+            CalcButtonRole.UTILITY -> if (colorTintEnabled) {
+                colorScheme.onTertiaryContainer
+            } else {
+                colorScheme.onSurface
+            }
+            CalcButtonRole.EQUALS -> colorScheme.onPrimary
+            CalcButtonRole.SCIENTIFIC -> colorScheme.onSurfaceVariant
+            CalcButtonRole.SCIENTIFIC_ACTIVE -> colorScheme.onPrimaryContainer
         }
-        CalcButtonRole.UTILITY -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.onTertiaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        }
-        CalcButtonRole.EQUALS -> MaterialTheme.colorScheme.onPrimary
-        CalcButtonRole.SCIENTIFIC -> MaterialTheme.colorScheme.onSurfaceVariant
-        CalcButtonRole.SCIENTIFIC_ACTIVE -> MaterialTheme.colorScheme.onPrimaryContainer
     }
-    val pressedContentColor = when (role) {
-        CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.onSecondary
-        } else {
-            MaterialTheme.colorScheme.onSurface
+    val pressedContentColor = remember(role, colorTintEnabled, colorScheme, restingContentColor) {
+        when (role) {
+            CalcButtonRole.OPERATOR -> if (colorTintEnabled) {
+                colorScheme.onSecondary
+            } else {
+                colorScheme.onSurface
+            }
+            CalcButtonRole.UTILITY -> if (colorTintEnabled) {
+                colorScheme.onTertiary
+            } else {
+                colorScheme.onSurface
+            }
+            else -> restingContentColor
         }
-        CalcButtonRole.UTILITY -> if (colorTintEnabled) {
-            MaterialTheme.colorScheme.onTertiary
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        }
-        else -> restingContentColor
     }
 
     // Mix factor only animates on press, so theme switches snap in 1 frame with zero running color animations
@@ -486,10 +532,12 @@ fun ExpressiveCalcButton(
         }
     }
 
-    val clickIndication = ripple(
-        bounded = true,
-        color = restingContentColor.copy(alpha = if (pressSparksEnabled) 0.06f else 0.20f)
-    )
+    val clickIndication = remember(restingContentColor, pressSparksEnabled) {
+        ripple(
+            bounded = true,
+            color = restingContentColor.copy(alpha = if (pressSparksEnabled) 0.06f else 0.20f)
+        )
+    }
 
     val clickModifier = if (onLongClick != null) {
         Modifier.combinedClickable(
@@ -511,7 +559,9 @@ fun ExpressiveCalcButton(
         )
     }
 
-    val isSparkVisible = sparkAnim != null && sparkAnim.value > 0.001f
+    val isSparkVisible by remember(sparkAnim) {
+        derivedStateOf { sparkAnim != null && sparkAnim.value > 0.001f }
+    }
 
     Box(
         modifier = modifier
@@ -655,6 +705,15 @@ fun ExpressiveCalcButton(
                             0.55f to innerTintColor.copy(alpha = 0.26f),
                             1.0f to Color.Transparent
                         )
+                        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                        val rad = (maxOf(size.width, size.height) * 0.65f).coerceAtLeast(1f)
+                        val innerGlowBrush = Brush.radialGradient(
+                            0.0f to innerTintColor,
+                            0.65f to innerTintColor.copy(alpha = 0.35f),
+                            1.0f to Color.Transparent,
+                            center = center,
+                            radius = rad
+                        )
 
                         onDrawBehind {
                             val pulse = maxOf(glowPulse.value, if (isPressed) 0.65f else 0f)
@@ -665,19 +724,12 @@ fun ExpressiveCalcButton(
 
                             // Smooth edge-free radial press glow (never creates an inner rectangular contour)
                             if (pulse > 0.005f) {
-                                val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                                val rad = (maxOf(size.width, size.height) * 0.65f).coerceAtLeast(1f)
                                 val innerAlpha = (pulse * 0.22f * clampedGlowIntensity).coerceIn(0f, 0.45f)
                                 drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.0f to innerTintColor.copy(alpha = innerAlpha),
-                                        0.65f to innerTintColor.copy(alpha = innerAlpha * 0.35f),
-                                        1.0f to Color.Transparent,
-                                        center = center,
-                                        radius = rad
-                                    ),
+                                    brush = innerGlowBrush,
                                     center = center,
-                                    radius = rad
+                                    radius = rad,
+                                    alpha = innerAlpha
                                 )
                             }
                         }
@@ -733,27 +785,30 @@ fun ExpressiveCalcButton(
                 }
             }
         } else {
-            val resolvedStyle = textStyle ?: when (role) {
-                CalcButtonRole.SCIENTIFIC, CalcButtonRole.SCIENTIFIC_ACTIVE ->
-                    MaterialTheme.typography.labelLarge.copy(
-                        fontSize = (12.5f * textScale).sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                CalcButtonRole.OPERATOR, CalcButtonRole.EQUALS ->
-                    MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = (24f * textScale).sp,
-                        fontWeight = FontWeight.Normal
-                    )
-                CalcButtonRole.UTILITY ->
-                    MaterialTheme.typography.titleMedium.copy(
-                        fontSize = (19f * textScale).sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                else ->
-                    MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = (25f * textScale).sp,
-                        fontWeight = FontWeight.Normal
-                    )
+            val typography = MaterialTheme.typography
+            val resolvedStyle = textStyle ?: remember(role, textScale, typography) {
+                when (role) {
+                    CalcButtonRole.SCIENTIFIC, CalcButtonRole.SCIENTIFIC_ACTIVE ->
+                        typography.labelLarge.copy(
+                            fontSize = (12.5f * textScale).sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    CalcButtonRole.OPERATOR, CalcButtonRole.EQUALS ->
+                        typography.headlineMedium.copy(
+                            fontSize = (24f * textScale).sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                    CalcButtonRole.UTILITY ->
+                        typography.titleMedium.copy(
+                            fontSize = (19f * textScale).sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    else ->
+                        typography.headlineMedium.copy(
+                            fontSize = (25f * textScale).sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                }
             }
             Box(modifier = innerModifier, contentAlignment = Alignment.Center) {
                 Text(
@@ -886,15 +941,28 @@ fun ScientificCalcButton(
     val clampedGlow = glowIntensity.coerceIn(0.25f, 1.75f)
 
     val clipShape = remember(restingCornerRadius) { RoundedCornerShape(restingCornerRadius) }
-    val resolvedStyle = textStyle ?: MaterialTheme.typography.labelLarge.copy(
-        fontSize = 13.5.sp,
-        fontWeight = FontWeight.Medium
-    )
-    val isSparkVisible = sparkAnim != null && sparkAnim.value > 0.001f
+    val sciTypography = MaterialTheme.typography
+    val resolvedStyle = textStyle ?: remember(sciTypography) {
+        sciTypography.labelLarge.copy(
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+    val isRaised by remember(sparkAnim, pressAnim) {
+        derivedStateOf {
+            (sparkAnim != null && sparkAnim.value > 0.001f) || pressAnim.value > 0.05f
+        }
+    }
+    val sciClickIndication = remember(contentColor, pressSparksEnabled) {
+        ripple(
+            bounded = true,
+            color = contentColor.copy(alpha = if (pressSparksEnabled) 0.07f else 0.22f)
+        )
+    }
 
     Box(
         modifier = modifier
-            .zIndex(if (isSparkVisible || pressAnim.value > 0.05f) 2f else 0f)
+            .zIndex(if (isRaised) 2f else 0f)
             .graphicsLayer {
                 val p = pressAnim.value
                 if (p > 0.001f) {
@@ -968,57 +1036,64 @@ fun ScientificCalcButton(
                 }
             )
             .clip(clipShape)
-            .drawBehind {
-                val p = pressAnim.value
-                val bg = if (p <= 0.001f || restingBg == pressedBg) restingBg else lerp(restingBg, pressedBg, p)
+            .drawWithCache {
+                val sheenBrush = if (hasGlow) {
+                    Brush.verticalGradient(
+                        0.0f to Color.White,
+                        0.55f to Color.Transparent
+                    )
+                } else {
+                    null
+                }
                 val restingPx = restingCornerRadius.toPx()
                 val pressedPx = pressedCornerRadius.toPx()
                 val maxR = minOf(size.width, size.height) / 2f
-                val r = (restingPx + (pressedPx - restingPx) * p).coerceIn(0f, maxR)
-                drawRoundRect(
-                    color = bg,
-                    cornerRadius = CornerRadius(r, r)
-                )
-                if (hasGlow) {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.White.copy(alpha = (0.10f * clampedGlow + p * 0.10f).coerceIn(0f, 0.32f)),
-                            0.55f to Color.Transparent
-                        )
+
+                onDrawBehind {
+                    val p = pressAnim.value
+                    val bg = if (p <= 0.001f || restingBg == pressedBg) restingBg else lerp(restingBg, pressedBg, p)
+                    val r = (restingPx + (pressedPx - restingPx) * p).coerceIn(0f, maxR)
+                    drawRoundRect(
+                        color = bg,
+                        cornerRadius = CornerRadius(r, r)
                     )
-                }
-                if (effectAnim != null) {
-                    val t = effectAnim.value
-                    if (t > 0.001f && t < 0.999f) {
-                        val ox = if (pressPosRef[0] >= 0f) pressPosRef[0] else size.width * 0.5f
-                        val oy = if (pressPosRef[1] >= 0f) pressPosRef[1] else size.height * 0.5f
-                        val center = Offset(ox, oy)
-                        val maxWaveR = maxOf(size.width, size.height) * 0.85f
-                        when (keyPressEffect) {
-                            KeyPressEffect.SHOCKWAVE -> {
-                                drawCircle(
-                                    color = contentColor.copy(alpha = (1f - t).pow(1.45f) * 0.48f),
-                                    radius = (4.dp.toPx() + maxWaveR * t).coerceAtLeast(1f),
-                                    center = center,
-                                    style = Stroke(width = (2.1f - 1.3f * t).dp.toPx())
-                                )
-                            }
-                            KeyPressEffect.NEON_BURST -> {
-                                val flashAlpha = (1f - t).pow(1.6f) * 0.44f
-                                val rad = (maxWaveR * (0.45f + 0.55f * t)).coerceAtLeast(1f)
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0.0f to Color.White.copy(alpha = flashAlpha),
-                                        0.6f to primaryTint.copy(alpha = flashAlpha * 0.65f),
-                                        1.0f to Color.Transparent,
+                    if (sheenBrush != null) {
+                        val sheenAlpha = (0.10f * clampedGlow + p * 0.10f).coerceIn(0f, 0.32f)
+                        drawRect(brush = sheenBrush, alpha = sheenAlpha)
+                    }
+                    if (effectAnim != null) {
+                        val t = effectAnim.value
+                        if (t > 0.001f && t < 0.999f) {
+                            val ox = if (pressPosRef[0] >= 0f) pressPosRef[0] else size.width * 0.5f
+                            val oy = if (pressPosRef[1] >= 0f) pressPosRef[1] else size.height * 0.5f
+                            val center = Offset(ox, oy)
+                            val maxWaveR = maxOf(size.width, size.height) * 0.85f
+                            when (keyPressEffect) {
+                                KeyPressEffect.SHOCKWAVE -> {
+                                    drawCircle(
+                                        color = contentColor.copy(alpha = (1f - t).pow(1.45f) * 0.48f),
+                                        radius = (4.dp.toPx() + maxWaveR * t).coerceAtLeast(1f),
+                                        center = center,
+                                        style = Stroke(width = (2.1f - 1.3f * t).dp.toPx())
+                                    )
+                                }
+                                KeyPressEffect.NEON_BURST -> {
+                                    val flashAlpha = (1f - t).pow(1.6f) * 0.44f
+                                    val rad = (maxWaveR * (0.45f + 0.55f * t)).coerceAtLeast(1f)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            0.0f to Color.White.copy(alpha = flashAlpha),
+                                            0.6f to primaryTint.copy(alpha = flashAlpha * 0.65f),
+                                            1.0f to Color.Transparent,
+                                            center = center,
+                                            radius = rad
+                                        ),
                                         center = center,
                                         radius = rad
-                                    ),
-                                    center = center,
-                                    radius = rad
-                                )
+                                    )
+                                }
+                                else -> Unit
                             }
-                            else -> Unit
                         }
                     }
                 }
@@ -1048,10 +1123,7 @@ fun ScientificCalcButton(
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = ripple(
-                    bounded = true,
-                    color = contentColor.copy(alpha = if (pressSparksEnabled) 0.07f else 0.22f)
-                ),
+                indication = sciClickIndication,
                 role = Role.Button,
                 onClick = onClick
             )
@@ -1080,11 +1152,7 @@ private fun DrawScope.drawBlurredGlowPath(
     val safeAlpha = alpha.coerceIn(0f, 0.9f)
     if (safeAlpha <= 0.003f) return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val safeBlur = blurRadiusPx.coerceAtLeast(1f)
-        if (abs(safeBlur - cache.lastBlurRadius) >= 0.75f) {
-            cache.paint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
-            cache.lastBlurRadius = safeBlur
-        }
+        cache.ensureFillBlur(blurRadiusPx)
         cache.paint.color = color.copy(alpha = safeAlpha).toArgb()
         drawIntoCanvas { canvas ->
             canvas.nativeCanvas.drawPath(path.asAndroidPath(), cache.paint)
@@ -1110,11 +1178,7 @@ private fun DrawScope.drawBlurredGlowStrokeRoundRect(
     val safeAlpha = alpha.coerceIn(0f, 0.9f)
     if (safeAlpha <= 0.003f) return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        val safeBlur = blurRadiusPx.coerceAtLeast(1f)
-        if (abs(safeBlur - cache.lastStrokeBlurRadius) >= 0.75f) {
-            cache.strokePaint.maskFilter = BlurMaskFilter(safeBlur, BlurMaskFilter.Blur.NORMAL)
-            cache.lastStrokeBlurRadius = safeBlur
-        }
+        cache.ensureStrokeBlur(blurRadiusPx)
         cache.strokePaint.strokeWidth = strokeWidthPx
         cache.strokePaint.color = color.copy(alpha = safeAlpha).toArgb()
         drawIntoCanvas { canvas ->

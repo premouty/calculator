@@ -108,6 +108,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.audio.HapticIntensity
 import com.example.data.preferences.AngleUnit
 import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.ButtonShapeStyle
@@ -132,6 +133,7 @@ import com.example.ui.components.TopPullDownHistoryOverlay
 import com.example.ui.components.VoiceMathInputOverlay
 import com.example.ui.components.drawSmoothBacklight
 import com.example.ui.theme.PlusJakartaSansFontFamily
+import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -148,12 +150,15 @@ fun CalculatorScreen(
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.copied_snackbar)
+    val currentCopiedMsg by rememberUpdatedState(copiedMsg)
 
-    val copyToClipboard: (String) -> Unit = { text ->
-        clipboardManager.setText(AnnotatedString(text))
-        scope.launch {
-            snackbarHostState.currentSnackbarData?.dismiss()
-            snackbarHostState.showSnackbar(copiedMsg)
+    val copyToClipboard: (String) -> Unit = remember(clipboardManager, scope, snackbarHostState) {
+        { text ->
+            clipboardManager.setText(AnnotatedString(text))
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(currentCopiedMsg)
+            }
         }
     }
 
@@ -228,56 +233,100 @@ fun CalculatorScreen(
     }
 
     val currentThemeAnimStyle by rememberUpdatedState(state.themeAnimStyle)
-    val triggerThemeReveal: (() -> Unit) -> Unit = { applyThemeChange ->
-        if (currentThemeAnimStyle == ThemeAnimStyle.INSTANT) {
-            revealJob?.cancel()
-            revealJob = null
-            captureOldTheme = false
-            isThemeRevealing = false
-            applyThemeChange()
-        } else if (isThemeRevealing || captureOldTheme) {
-            revealJob?.cancel()
-            revealJob = null
-            captureOldTheme = false
-            isThemeRevealing = false
-            applyThemeChange()
-        } else {
-            revealOriginRoot = themeButtonAnchorRoot
-            captureOldTheme = true
-            revealJob = scope.launch {
-                try {
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    revealRadiusFraction.snapTo(0.02f)
-                    isThemeRevealing = true
-                    captureOldTheme = false
-                    applyThemeChange()
-                    val duration = when (currentThemeAnimStyle) {
-                        ThemeAnimStyle.CROSSFADE -> 300
-                        ThemeAnimStyle.VERTICAL_CURTAIN -> 340
-                        ThemeAnimStyle.DIAGONAL_WIPE -> 360
-                        else -> 360
-                    }
-                    revealRadiusFraction.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = duration,
-                            easing = CubicBezierEasing(0.22f, 0.88f, 0.26f, 1.0f)
+    val triggerThemeReveal: (() -> Unit) -> Unit = remember(scope, revealRadiusFraction) {
+        { applyThemeChange ->
+            if (currentThemeAnimStyle == ThemeAnimStyle.INSTANT) {
+                revealJob?.cancel()
+                revealJob = null
+                captureOldTheme = false
+                isThemeRevealing = false
+                applyThemeChange()
+            } else if (isThemeRevealing || captureOldTheme) {
+                revealJob?.cancel()
+                revealJob = null
+                captureOldTheme = false
+                isThemeRevealing = false
+                applyThemeChange()
+            } else {
+                revealOriginRoot = themeButtonAnchorRoot
+                captureOldTheme = true
+                revealJob = scope.launch {
+                    try {
+                        withFrameNanos { }
+                        withFrameNanos { }
+                        revealRadiusFraction.snapTo(0.02f)
+                        isThemeRevealing = true
+                        captureOldTheme = false
+                        applyThemeChange()
+                        val duration = when (currentThemeAnimStyle) {
+                            ThemeAnimStyle.CROSSFADE -> 300
+                            ThemeAnimStyle.VERTICAL_CURTAIN -> 340
+                            ThemeAnimStyle.DIAGONAL_WIPE -> 360
+                            else -> 360
+                        }
+                        revealRadiusFraction.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = duration,
+                                easing = CubicBezierEasing(0.22f, 0.88f, 0.26f, 1.0f)
+                            )
                         )
-                    )
-                } finally {
-                    captureOldTheme = false
-                    isThemeRevealing = false
-                    revealRadiusFraction.snapTo(0f)
-                    revealJob = null
+                    } finally {
+                        captureOldTheme = false
+                        isThemeRevealing = false
+                        revealRadiusFraction.snapTo(0f)
+                        revealJob = null
+                    }
                 }
             }
         }
     }
 
-    BackHandler(enabled = state.isTopHistoryOpen) {
-        viewModel.setTopHistoryOpen(false)
+    val onToggleThemeAction = remember(viewModel, triggerThemeReveal) {
+        { triggerThemeReveal { viewModel.cycleThemeMode() } }
     }
+    val onToggleVibrationAction = remember(viewModel, view) {
+        { viewModel.toggleVibrationEnabled(view) }
+    }
+    val onQuickToggleFeedbackAction = remember(viewModel, view) {
+        { sound: Boolean, vib: Boolean -> viewModel.setFeedbackEnabled(sound, vib, view) }
+    }
+    val onOpenFullHistoryAction = remember(viewModel) { { viewModel.setFullHistorySheetOpen(true) } }
+    val onDismissFullHistoryAction = remember(viewModel) { { viewModel.setFullHistorySheetOpen(false) } }
+    val onOpenSettingsAction = remember(viewModel) { { viewModel.setSettingsSheetOpen(true) } }
+    val onDismissSettingsAction = remember(viewModel) { { viewModel.setSettingsSheetOpen(false) } }
+    val onDismissTopHistoryAction = remember(viewModel) { { viewModel.setTopHistoryOpen(false) } }
+    val onOpenVoiceInputAction = remember(viewModel) { { viewModel.setVoiceInputDialogOpen(true) } }
+    val onDismissVoiceInputAction = remember(viewModel) { { viewModel.setVoiceInputDialogOpen(false) } }
+    val onInsertVoiceExprAction = remember(viewModel) {
+        { expr: String -> viewModel.applyVoiceExpression(expr, evaluateImmediately = false) }
+    }
+    val onEvaluateVoiceExprAction = remember(viewModel) {
+        { expr: String -> viewModel.applyVoiceExpression(expr, evaluateImmediately = true) }
+    }
+    val onThemeButtonPositionedAction = remember { { pos: Offset -> themeButtonAnchorRoot = pos } }
+    val currentThemeMode by rememberUpdatedState(state.themeMode)
+    val onSelectThemeModeAction = remember(viewModel, triggerThemeReveal) {
+        { mode: ThemeMode ->
+            if (mode != currentThemeMode) {
+                triggerThemeReveal { viewModel.setThemeMode(mode) }
+            }
+        }
+    }
+    val onSelectHapticIntensityAction = remember(viewModel, view) {
+        { intensity: HapticIntensity -> viewModel.setHapticIntensity(intensity, view) }
+    }
+    val onToggleHapticAccentEqualsAction = remember(viewModel, view) {
+        { enabled: Boolean -> viewModel.setHapticAccentEquals(enabled, view) }
+    }
+    val onTestHapticAction = remember(viewModel, view) {
+        { type: com.example.audio.CalcSoundType -> viewModel.testHaptic(type, view) }
+    }
+    val onConfirmFeedbackPermAction = remember(viewModel, view) {
+        { viewModel.confirmFeedbackPermission(view) }
+    }
+
+    BackHandler(enabled = state.isTopHistoryOpen, onBack = onDismissTopHistoryAction)
 
     CompositionLocalProvider(
         LocalPlayCalcSound provides viewModel::playSound,
@@ -504,26 +553,24 @@ fun CalculatorScreen(
                                 if (isWideOrLandscape) {
                                     CalculatorDisplay(
                                         state = state,
-                                        onToggleTheme = { triggerThemeReveal { viewModel.cycleThemeMode() } },
+                                        onToggleTheme = onToggleThemeAction,
                                         onToggleSound = viewModel::toggleSoundEnabled,
-                                        onToggleVibration = { viewModel.toggleVibrationEnabled(view) },
-                                        onQuickToggleFeedback = { sound, vib ->
-                                            viewModel.setFeedbackEnabled(sound, vib, view)
-                                        },
+                                        onToggleVibration = onToggleVibrationAction,
+                                        onQuickToggleFeedback = onQuickToggleFeedbackAction,
                                         onToggleTopHistory = viewModel::toggleTopHistory,
                                         onSetTopHistoryOpen = viewModel::setTopHistoryOpen,
-                                        onOpenFullHistory = { viewModel.setFullHistorySheetOpen(true) },
-                                        onOpenSettings = { viewModel.setSettingsSheetOpen(true) },
+                                        onOpenFullHistory = onOpenFullHistoryAction,
+                                        onOpenSettings = onOpenSettingsAction,
                                         onInspectBigNumber = viewModel::openBigNumberViewer,
                                         compactMode = true,
-                                        onThemeButtonPositioned = { themeButtonAnchorRoot = it },
+                                        onThemeButtonPositioned = onThemeButtonPositionedAction,
                                         modifier = Modifier.onSizeChanged { displayCardHeightPxRef[0] = it.height }
                                     )
 
                                     ScientificToggleStrip(
                                         isExpanded = state.isScientificExpanded,
                                         onToggle = viewModel::toggleScientificExpanded,
-                                        onOpenVoiceInput = { viewModel.setVoiceInputDialogOpen(true) },
+                                        onOpenVoiceInput = onOpenVoiceInputAction,
                                         glowTarget = state.glowTarget,
                                         glowIntensity = state.glowIntensity,
                                         glowColorOverride = resolvedGlowColor
@@ -564,11 +611,14 @@ fun CalculatorScreen(
                                             val sciRatio = (0.45f * (0.82f + 0.18f * fxScale)).coerceIn(0.35f, 0.54f)
                                             val fullSciWidth = ((containerWidth - 54.dp) * sciRatio).coerceAtLeast(165.dp)
                                             val targetGapDp = if (state.fxUnifiedWithKeypad) 6.dp else 14.dp
+                                            val isLandscapeSciClipped by remember(scientificExpandState) {
+                                                derivedStateOf { scientificExpandState.value < 0.999f }
+                                            }
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxHeight()
                                                     .then(
-                                                        if (scientificExpandState.value < 0.999f) {
+                                                        if (isLandscapeSciClipped) {
                                                             Modifier.clipToBounds()
                                                         } else {
                                                             Modifier
@@ -730,19 +780,17 @@ fun CalculatorScreen(
                                         Column(modifier = Modifier.fillMaxSize()) {
                                             CalculatorDisplay(
                                                 state = state,
-                                                onToggleTheme = { triggerThemeReveal { viewModel.cycleThemeMode() } },
+                                                onToggleTheme = onToggleThemeAction,
                                                 onToggleSound = viewModel::toggleSoundEnabled,
-                                                onToggleVibration = { viewModel.toggleVibrationEnabled(view) },
-                                                onQuickToggleFeedback = { sound, vib ->
-                                                    viewModel.setFeedbackEnabled(sound, vib, view)
-                                                },
+                                                onToggleVibration = onToggleVibrationAction,
+                                                onQuickToggleFeedback = onQuickToggleFeedbackAction,
                                                 onToggleTopHistory = viewModel::toggleTopHistory,
                                                 onSetTopHistoryOpen = viewModel::setTopHistoryOpen,
-                                                onOpenFullHistory = { viewModel.setFullHistorySheetOpen(true) },
-                                                onOpenSettings = { viewModel.setSettingsSheetOpen(true) },
+                                                onOpenFullHistory = onOpenFullHistoryAction,
+                                                onOpenSettings = onOpenSettingsAction,
                                                 onInspectBigNumber = viewModel::openBigNumberViewer,
                                                 compactMode = isCompactVertical,
-                                                onThemeButtonPositioned = { themeButtonAnchorRoot = it },
+                                                onThemeButtonPositioned = onThemeButtonPositionedAction,
                                                 bottomLiftState = displayLiftPxState,
                                                 modifier = Modifier
                                                     .weight(1f)
@@ -760,7 +808,7 @@ fun CalculatorScreen(
                                                 ScientificToggleStrip(
                                                     isExpanded = state.isScientificExpanded,
                                                     onToggle = viewModel::toggleScientificExpanded,
-                                                    onOpenVoiceInput = { viewModel.setVoiceInputDialogOpen(true) },
+                                                    onOpenVoiceInput = onOpenVoiceInputAction,
                                                     glowTarget = state.glowTarget,
                                                     glowIntensity = state.glowIntensity,
                                                     glowColorOverride = resolvedGlowColor
@@ -824,8 +872,8 @@ fun CalculatorScreen(
                             visible = state.isTopHistoryOpen,
                             history = state.history,
                             maxHeight = quickHistoryMaxHeight,
-                            onDismiss = { viewModel.setTopHistoryOpen(false) },
-                            onOpenFullHistory = { viewModel.setFullHistorySheetOpen(true) },
+                            onDismiss = onDismissTopHistoryAction,
+                            onOpenFullHistory = onOpenFullHistoryAction,
                             onUseExpression = viewModel::useHistoryExpression,
                             onUseResult = viewModel::useHistoryResult,
                             onCopyResult = copyToClipboard
@@ -834,13 +882,9 @@ fun CalculatorScreen(
                         VoiceMathInputOverlay(
                             visible = state.isVoiceInputDialogOpen,
                             angleUnit = state.angleUnit,
-                            onInsertExpression = { expr ->
-                                viewModel.applyVoiceExpression(expr, evaluateImmediately = false)
-                            },
-                            onEvaluateExpression = { expr ->
-                                viewModel.applyVoiceExpression(expr, evaluateImmediately = true)
-                            },
-                            onDismiss = { viewModel.setVoiceInputDialogOpen(false) }
+                            onInsertExpression = onInsertVoiceExprAction,
+                            onEvaluateExpression = onEvaluateVoiceExprAction,
+                            onDismiss = onDismissVoiceInputAction
                         )
                     }
                 }
@@ -900,7 +944,7 @@ fun CalculatorScreen(
         if (state.isFullHistorySheetOpen) {
             FullHistoryBottomSheet(
                 history = state.history,
-                onDismiss = { viewModel.setFullHistorySheetOpen(false) },
+                onDismiss = onDismissFullHistoryAction,
                 onUseExpression = viewModel::useHistoryExpression,
                 onUseResult = viewModel::useHistoryResult,
                 onCopyResult = copyToClipboard,
@@ -915,7 +959,7 @@ fun CalculatorScreen(
                 state = state,
                 initialScrollIndex = viewModel.savedSettingsScrollIndex,
                 initialScrollOffset = viewModel.savedSettingsScrollOffset,
-                onDismiss = { viewModel.setSettingsSheetOpen(false) },
+                onDismiss = onDismissSettingsAction,
                 onSaveScrollPosition = viewModel::saveSettingsScrollPosition,
                 onToggleVibrationExpanded = viewModel::setSettingsVibrationExpanded,
                 onToggleDynamicColorExpanded = viewModel::setSettingsDynamicColorExpanded,
@@ -924,15 +968,11 @@ fun CalculatorScreen(
                 onToggleSound = viewModel::toggleSoundEnabled,
                 onChangeSoundVolume = viewModel::setSoundVolume,
                 onPreviewSoundVolume = viewModel::previewSoundVolume,
-                onToggleVibration = { viewModel.toggleVibrationEnabled(view) },
-                onSelectHapticIntensity = { intensity -> viewModel.setHapticIntensity(intensity, view) },
-                onToggleHapticAccentEquals = { enabled -> viewModel.setHapticAccentEquals(enabled, view) },
-                onTestHaptic = { type -> viewModel.testHaptic(type, view) },
-                onSelectThemeMode = { mode ->
-                    if (mode != state.themeMode) {
-                        triggerThemeReveal { viewModel.setThemeMode(mode) }
-                    }
-                },
+                onToggleVibration = onToggleVibrationAction,
+                onSelectHapticIntensity = onSelectHapticIntensityAction,
+                onToggleHapticAccentEquals = onToggleHapticAccentEqualsAction,
+                onTestHaptic = onTestHapticAction,
+                onSelectThemeMode = onSelectThemeModeAction,
                 onToggleDynamicColor = viewModel::setUseDynamicColor,
                 onSelectDynamicColorSource = viewModel::setDynamicColorSource,
                 onSelectDynamicColorVibrancy = viewModel::setDynamicColorVibrancy,
@@ -971,7 +1011,7 @@ fun CalculatorScreen(
 
         if (state.pendingFeedbackPermission != null) {
             FeedbackPermissionDialog(
-                onAllow = { viewModel.confirmFeedbackPermission(view) },
+                onAllow = onConfirmFeedbackPermAction,
                 onDismiss = viewModel::dismissFeedbackPermission
             )
         }
@@ -1328,20 +1368,35 @@ private fun FxScientificPanel(
 
     val fxKeyRimColor: Color? = null
 
-    val labelStyle = MaterialTheme.typography.labelLarge.copy(
-        fontFamily = PlusJakartaSansFontFamily,
-        fontSize = (14.5f * textScale).sp,
-        lineHeight = (17f * textScale).sp,
-        fontWeight = FontWeight.Medium,
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
-    val modeStyle = MaterialTheme.typography.labelMedium.copy(
-        fontSize = (12.5f * textScale).sp,
-        lineHeight = (15f * textScale).sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.3.sp,
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
+    val typography = MaterialTheme.typography
+    val labelStyle = remember(textScale, typography) {
+        typography.labelLarge.copy(
+            fontFamily = PlusJakartaSansFontFamily,
+            fontSize = (14.5f * textScale).sp,
+            lineHeight = (17f * textScale).sp,
+            fontWeight = FontWeight.Medium,
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
+    }
+    val modeStyle = remember(textScale, typography) {
+        typography.labelMedium.copy(
+            fontSize = (12.5f * textScale).sp,
+            lineHeight = (15f * textScale).sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
+    }
+
+    val onSinClick = remember(viewModel, isInverse) { { viewModel.onFunction(if (isInverse) "sin⁻¹(" else "sin(") } }
+    val onCosClick = remember(viewModel, isInverse) { { viewModel.onFunction(if (isInverse) "cos⁻¹(" else "cos(") } }
+    val onTanClick = remember(viewModel, isInverse) { { viewModel.onFunction(if (isInverse) "tan⁻¹(" else "tan(") } }
+    val onPiClick = remember(viewModel) { { viewModel.onConstant("π") } }
+    val onEClick = remember(viewModel) { { viewModel.onConstant("e") } }
+    val onPowClick = remember(viewModel) { { viewModel.onOperator("^") } }
+    val onLnClick = remember(viewModel, isInverse) { { if (isInverse) viewModel.onExpE() else viewModel.onFunction("ln(") } }
+    val onLogClick = remember(viewModel, isInverse) { { if (isInverse) viewModel.onExp10() else viewModel.onFunction("log(") } }
+    val onSqrtClick = remember(viewModel, isInverse) { { if (isInverse) viewModel.onSquare() else viewModel.onFunction("√(") } }
 
     // Classic symmetric 5x3 (or 3x5 in landscape) M3 scientific grid in a single 1-pass Layout
     Layout(
@@ -1391,7 +1446,7 @@ private fun FxScientificPanel(
                 isActive = isInverse,
                 testTag = "btn_sci_sin",
                 enabled = enabled,
-                onClick = { viewModel.onFunction(if (isInverse) "sin⁻¹(" else "sin(") },
+                onClick = onSinClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1410,7 +1465,7 @@ private fun FxScientificPanel(
                 isActive = isInverse,
                 testTag = "btn_sci_cos",
                 enabled = enabled,
-                onClick = { viewModel.onFunction(if (isInverse) "cos⁻¹(" else "cos(") },
+                onClick = onCosClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1429,7 +1484,7 @@ private fun FxScientificPanel(
                 isActive = isInverse,
                 testTag = "btn_sci_tan",
                 enabled = enabled,
-                onClick = { viewModel.onFunction(if (isInverse) "tan⁻¹(" else "tan(") },
+                onClick = onTanClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1450,7 +1505,7 @@ private fun FxScientificPanel(
                 isActive = false,
                 testTag = "btn_sci_pi",
                 enabled = enabled,
-                onClick = { viewModel.onConstant("π") },
+                onClick = onPiClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1469,7 +1524,7 @@ private fun FxScientificPanel(
                 isActive = false,
                 testTag = "btn_sci_e",
                 enabled = enabled,
-                onClick = { viewModel.onConstant("e") },
+                onClick = onEClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1488,7 +1543,7 @@ private fun FxScientificPanel(
                 isActive = false,
                 testTag = "btn_sci_pow",
                 enabled = enabled,
-                onClick = { viewModel.onOperator("^") },
+                onClick = onPowClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1507,7 +1562,7 @@ private fun FxScientificPanel(
                 isActive = isInverse,
                 testTag = "btn_sci_ln",
                 enabled = enabled,
-                onClick = { if (isInverse) viewModel.onExpE() else viewModel.onFunction("ln(") },
+                onClick = onLnClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1526,7 +1581,7 @@ private fun FxScientificPanel(
                 isActive = isInverse,
                 testTag = "btn_sci_log",
                 enabled = enabled,
-                onClick = { if (isInverse) viewModel.onExp10() else viewModel.onFunction("log(") },
+                onClick = onLogClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1585,7 +1640,7 @@ private fun FxScientificPanel(
                 isActive = isInverse,
                 testTag = "btn_sci_sqrt",
                 enabled = enabled,
-                onClick = { if (isInverse) viewModel.onSquare() else viewModel.onFunction("√(") },
+                onClick = onSqrtClick,
                 restingCornerRadius = restingCorner,
                 pressedCornerRadius = pressedCorner,
                 textStyle = labelStyle,
@@ -1709,17 +1764,26 @@ private fun StandardKeypadGrid(
     val accentGlow = glowTarget != GlowTarget.OFF
     val keyGlow = glowTarget == GlowTarget.ALL_KEYS
 
-    val operatorGlyphStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontSize = (32f * textScale).sp,
-        lineHeight = (32f * textScale).sp,
-        fontWeight = FontWeight.Medium,
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
-    val parenStyle = MaterialTheme.typography.headlineMedium.copy(
-        fontFamily = PlusJakartaSansFontFamily,
-        fontSize = (24f * textScale).sp,
-        fontWeight = FontWeight.Normal
-    )
+    val typography = MaterialTheme.typography
+    val operatorGlyphStyle = remember(textScale, typography) {
+        typography.headlineMedium.copy(
+            fontSize = (32f * textScale).sp,
+            lineHeight = (32f * textScale).sp,
+            fontWeight = FontWeight.Medium,
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
+        )
+    }
+    val parenStyle = remember(textScale, typography) {
+        typography.headlineMedium.copy(
+            fontFamily = PlusJakartaSansFontFamily,
+            fontSize = (24f * textScale).sp,
+            fontWeight = FontWeight.Normal
+        )
+    }
+    val onDivClick = remember(viewModel) { { viewModel.onOperator("÷") } }
+    val onMulClick = remember(viewModel) { { viewModel.onOperator("×") } }
+    val onSubClick = remember(viewModel) { { viewModel.onOperator("−") } }
+    val onAddClick = remember(viewModel) { { viewModel.onOperator("+") } }
 
     // Flat 4x5 grid Layout: eliminates 5 Row nodes & 20 weight() double-measure passes per frame
     Layout(
@@ -1805,7 +1869,7 @@ private fun StandardKeypadGrid(
                 textScale = textScale,
                 contentScaleState = contentScaleState,
                 textStyle = operatorGlyphStyle,
-                onClick = { viewModel.onOperator("÷") }
+                onClick = onDivClick
             )
 
             // Row 2: 7, 8, 9, ×
@@ -1829,7 +1893,7 @@ private fun StandardKeypadGrid(
                 textScale = textScale,
                 contentScaleState = contentScaleState,
                 textStyle = operatorGlyphStyle,
-                onClick = { viewModel.onOperator("×") }
+                onClick = onMulClick
             )
 
             // Row 3: 4, 5, 6, −
@@ -1853,7 +1917,7 @@ private fun StandardKeypadGrid(
                 textScale = textScale,
                 contentScaleState = contentScaleState,
                 textStyle = operatorGlyphStyle,
-                onClick = { viewModel.onOperator("−") }
+                onClick = onSubClick
             )
 
             // Row 4: 1, 2, 3, +
@@ -1877,7 +1941,7 @@ private fun StandardKeypadGrid(
                 textScale = textScale,
                 contentScaleState = contentScaleState,
                 textStyle = operatorGlyphStyle,
-                onClick = { viewModel.onOperator("+") }
+                onClick = onAddClick
             )
 
             // Row 5: 0, ., ⌫, =
@@ -2015,6 +2079,7 @@ private fun DigitButton(
     glowBreathingEnabled: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val onDigitClick = remember(viewModel, digit) { { viewModel.onDigit(digit) } }
     ExpressiveCalcButton(
         label = digit,
         role = CalcButtonRole.DIGIT,
@@ -2031,7 +2096,7 @@ private fun DigitButton(
         pressedCornerRadius = pressedCornerRadius,
         textScale = textScale,
         contentScaleState = contentScaleState,
-        onClick = { viewModel.onDigit(digit) },
+        onClick = onDigitClick,
         modifier = modifier
     )
 }
