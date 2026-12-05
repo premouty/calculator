@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -78,14 +79,17 @@ import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Tonality
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.ViewModule
@@ -112,6 +116,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +127,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -134,6 +140,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -142,13 +149,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -156,6 +166,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.example.R
 import com.example.audio.CalcSoundType
 import com.example.audio.HapticIntensity
+import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.ButtonShapeStyle
 import com.example.data.preferences.DisplayGlowStyle
 import com.example.data.preferences.DynamicColorSource
@@ -167,6 +178,7 @@ import com.example.data.preferences.ResultAnimStyle
 import com.example.ui.CalculatorUiState
 import com.example.ui.theme.DEFAULT_CUSTOM_ACCENT_ARGB
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.WithLocalizedResources
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -194,6 +206,7 @@ fun SettingsBottomSheet(
     onToggleVibrationExpanded: (Boolean) -> Unit,
     onToggleDynamicColorExpanded: (Boolean) -> Unit,
     onSelectDesignTab: (Int) -> Unit,
+    onSelectAppLanguage: (AppLanguage) -> Unit,
     onToggleSound: () -> Unit,
     onChangeSoundVolume: (Float) -> Unit,
     onPreviewSoundVolume: () -> Unit,
@@ -300,6 +313,7 @@ fun SettingsBottomSheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("settings_modal_sheet")
     ) {
+        WithLocalizedResources {
         val sheetView = LocalView.current
         LaunchedEffect(sheetView) {
             val dialogWindow = (sheetView.parent as? DialogWindowProvider)?.window
@@ -334,6 +348,8 @@ fun SettingsBottomSheet(
             }
         }
 
+        val localeKey = LocalConfiguration.current.locales.toLanguageTags()
+        key(state.appLanguage, localeKey) {
         Column(
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -546,6 +562,14 @@ fun SettingsBottomSheet(
                     onTestHaptic = onTestHaptic
                 )
                 }
+                }
+
+                // Compact Language Selector Card
+                item(key = "section_language") {
+                    SettingsLanguageSection(
+                        selectedLanguage = state.appLanguage,
+                        onSelectLanguage = onSelectAppLanguage
+                    )
                 }
 
                 // Unified Section 2: Appearance, Shape & Live Mockup (economical tabbed studio)
@@ -1298,6 +1322,8 @@ fun SettingsBottomSheet(
                 }
                 }
             }
+        }
+        }
         }
     }
 }
@@ -2312,6 +2338,197 @@ private fun SettingsInlineExpandPill(
 }
 
 @Composable
+private fun SettingsLanguageSection(
+    selectedLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "language_expand_chevron"
+    )
+    val selectedLabel = when (selectedLanguage) {
+        AppLanguage.SYSTEM -> stringResource(R.string.settings_language_system)
+        AppLanguage.UKRAINIAN -> stringResource(R.string.settings_language_ukrainian)
+        AppLanguage.ENGLISH -> stringResource(R.string.settings_language_english)
+    }
+    val selectedCode = when (selectedLanguage) {
+        AppLanguage.SYSTEM -> "AUTO"
+        AppLanguage.UKRAINIAN -> "УКР"
+        AppLanguage.ENGLISH -> "ENG"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                    .testTag("settings_language_toggle"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Translate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_section_language),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = selectedLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (expanded) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (expanded) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = selectedCode,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp
+                            ),
+                            color = if (expanded) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = if (expanded) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(180)) + expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
+                exit = fadeOut(tween(130)) + shrinkVertically()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val languageOptions = listOf(
+                            Triple(
+                                AppLanguage.SYSTEM,
+                                stringResource(R.string.settings_language_system),
+                                Icons.Rounded.PhoneAndroid
+                            ),
+                            Triple(
+                                AppLanguage.UKRAINIAN,
+                                stringResource(R.string.settings_language_ukrainian),
+                                Icons.Rounded.Translate
+                            ),
+                            Triple(
+                                AppLanguage.ENGLISH,
+                                stringResource(R.string.settings_language_english),
+                                Icons.Rounded.Language
+                            )
+                        )
+                        languageOptions.forEach { (language, label, icon) ->
+                            SettingsChoicePill(
+                                label = label,
+                                icon = icon,
+                                selected = selectedLanguage == language,
+                                onClick = {
+                                    expanded = false
+                                    onSelectLanguage(language)
+                                },
+                                modifier = Modifier.weight(1f),
+                                height = 38.dp,
+                                testTag = "settings_language_${language.name.lowercase()}"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsDynamicColorSection(
     useDynamicColor: Boolean,
     dynamicColorExpanded: Boolean,
@@ -2530,7 +2747,8 @@ private fun SettingsChoicePill(
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    height: Dp = 42.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -2593,7 +2811,7 @@ private fun SettingsChoicePill(
             BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
         },
         modifier = modifier
-            .height(42.dp)
+            .height(height)
             .minimumInteractiveComponentSize()
             .graphicsLayer {
                 scaleX = scale
@@ -3593,470 +3811,3 @@ private fun SettingsScaleSliderRow(
     }
 }
 
-@Composable
-private fun PanelLayoutPreviewCard(state: CalculatorUiState) {
-    var previewFxOpen by remember { mutableStateOf(true) }
-    val fxOpenMixState = animateFloatAsState(
-        targetValue = if (previewFxOpen) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = 0.88f,
-            stiffness = 580f
-        ),
-        label = "preview_fx_open_mix"
-    )
-
-    val bgScreenColor = MaterialTheme.colorScheme.background
-    val isDarkPreview = bgScreenColor.luminance() < 0.5f
-    val displayCardColor = MaterialTheme.colorScheme.surfaceContainer
-    val digitKeyColor = if (state.colorTintDigits) {
-        lerp(
-            MaterialTheme.colorScheme.surfaceContainerHigh,
-            MaterialTheme.colorScheme.primaryContainer,
-            if (isDarkPreview) 0.30f else 0.36f
-        )
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val operatorKeyColor = if (state.colorTintOperators) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val utilityKeyColor = if (state.colorTintUtilities) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val equalsKeyColor = MaterialTheme.colorScheme.primary
-    val fxModeKeyColor = if (state.colorTintOperators || state.colorTintFx) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val fxNormalKeyColor = if (state.colorTintFx) {
-        lerp(
-            MaterialTheme.colorScheme.surfaceContainerHigh,
-            MaterialTheme.colorScheme.primaryContainer,
-            if (isDarkPreview) 0.30f else 0.36f
-        )
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val fxChipColor = if (previewFxOpen) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val voiceChipColor = MaterialTheme.colorScheme.tertiaryContainer
-    val displayTextLineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-    val displaySubLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-    val outlineTint = MaterialTheme.colorScheme.outlineVariant
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-    val resolvedDisplayGlowColor = when (state.displayGlowColorPreset) {
-        GlowColorPreset.AUTO -> null
-        GlowColorPreset.CUSTOM -> Color(state.displayGlowCustomArgb.toInt())
-        else -> state.displayGlowColorPreset.argb?.let { Color(it.toInt()) }
-    }
-
-    val cornerFactor = when (state.buttonShapeStyle) {
-        ButtonShapeStyle.PILL -> 0.50f
-        ButtonShapeStyle.SQUIRCLE -> 0.28f
-        ButtonShapeStyle.SHARP -> 0.14f
-    }
-
-    val livePreviewMix by animateFloatAsState(
-        targetValue = if (state.showLivePreview) 1f else 0f,
-        animationSpec = tween(180),
-        label = "preview_live_hint_mix"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.settings_layout_preview_label),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // True portrait phone-proportioned single-Canvas interactive mockup (144x256 dp)
-            Box(
-                modifier = Modifier
-                    .width(144.dp)
-                    .height(256.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(bgScreenColor)
-                    .border(
-                        width = 1.5.dp,
-                        color = outlineTint.copy(alpha = 0.48f),
-                        shape = RoundedCornerShape(22.dp)
-                    )
-                    .clickable { previewFxOpen = !previewFxOpen }
-                    .testTag("settings_layout_preview_canvas")
-            ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val pFx = fxOpenMixState.value.coerceIn(0f, 1f)
-                    val padX = 9.dp.toPx()
-                    val padTop = 7.dp.toPx()
-                    val padBottom = 10.dp.toPx()
-                    val innerW = (size.width - padX * 2f).coerceAtLeast(10f)
-
-                    val unit = size.height / 256f
-                    val kScale = state.keypadScale.coerceIn(0.80f, 1.18f)
-                    val fScale = state.fxScale.coerceIn(0.78f, 1.25f)
-
-                    val rowH = (16.5f * unit * kScale).coerceAtLeast(11.5f * unit)
-                    val rowGap = (3.2f * unit * (0.85f + 0.15f * kScale)).coerceAtLeast(2.0f * unit)
-
-                    val keypadH = rowH * 5f + rowGap * 4f
-                    val fxH = 39f * unit * fScale
-                    val fxGap = 3.5f * unit
-                    val stripH = 11.5f * unit
-                    val fxVisibleH = (fxH + fxGap) * pFx
-
-                    val keypadTop = size.height - padBottom - keypadH
-                    val deckTop = keypadTop - fxVisibleH
-                    val stripTop = (deckTop - stripH - 3.dp.toPx()).coerceAtLeast(padTop + 42f * unit)
-                    val displayBottom = (stripTop - 2.dp.toPx()).coerceAtLeast(padTop + 36f * unit)
-
-                    // 1. Top Display Card + Live Ambient Glow preview
-                    val displayCorner = 13.dp.toPx()
-                    drawRoundRect(
-                        color = displayCardColor,
-                        topLeft = Offset(0f, -displayCorner),
-                        size = Size(size.width, displayBottom + displayCorner),
-                        cornerRadius = CornerRadius(displayCorner, displayCorner)
-                    )
-
-                    if (state.ambientDisplayGlow) {
-                        val dGlowMul = state.displayGlowIntensity.coerceIn(0.40f, 2.0f)
-                        val ambPrimary = resolvedDisplayGlowColor ?: primaryColor
-
-                        when (state.displayGlowStyle) {
-                            DisplayGlowStyle.AURORA -> {
-                                val c1 = Offset(size.width * 0.25f, displayBottom * 0.30f)
-                                val r1 = size.width * 0.52f
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0f to ambPrimary.copy(alpha = (0.34f * dGlowMul).coerceIn(0f, 0.70f)),
-                                        1f to Color.Transparent,
-                                        center = c1,
-                                        radius = r1
-                                    ),
-                                    center = c1,
-                                    radius = r1
-                                )
-                                val c2 = Offset(size.width * 0.78f, displayBottom * 0.54f)
-                                val r2 = size.width * 0.44f
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        0f to ambPrimary.copy(alpha = (0.26f * dGlowMul).coerceIn(0f, 0.56f)),
-                                        1f to Color.Transparent,
-                                        center = c2,
-                                        radius = r2
-                                    ),
-                                    center = c2,
-                                    radius = r2
-                                )
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.56f to Color.Transparent,
-                                        1f to bgScreenColor
-                                    ),
-                                    size = Size(size.width, displayBottom)
-                                )
-                            }
-                            DisplayGlowStyle.NEON_FRAME -> {
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.64f to Color.Transparent,
-                                        1f to bgScreenColor.copy(alpha = 0.80f)
-                                    ),
-                                    size = Size(size.width, displayBottom)
-                                )
-                                drawRoundRect(
-                                    color = ambPrimary.copy(alpha = (0.65f * dGlowMul).coerceIn(0f, 0.92f)),
-                                    topLeft = Offset(2.dp.toPx(), -displayCorner),
-                                    size = Size(size.width - 4.dp.toPx(), displayBottom + displayCorner - 2.dp.toPx()),
-                                    cornerRadius = CornerRadius(displayCorner, displayCorner),
-                                    style = Stroke(width = 1.4.dp.toPx())
-                                )
-                            }
-                            DisplayGlowStyle.BOTTOM_HORIZON -> {
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.20f to Color.Transparent,
-                                        0.62f to ambPrimary.copy(alpha = (0.42f * dGlowMul).coerceIn(0f, 0.72f)),
-                                        1f to Color.Transparent
-                                    ),
-                                    size = Size(size.width, displayBottom)
-                                )
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        0.60f to Color.Transparent,
-                                        1f to bgScreenColor
-                                    ),
-                                    size = Size(size.width, displayBottom)
-                                )
-                            }
-                        }
-                    }
-
-                    // Mini top utility pills inside display
-                    val dotR = 2.6.dp.toPx()
-                    drawCircle(
-                        color = outlineTint.copy(alpha = 0.55f),
-                        radius = dotR,
-                        center = Offset(padX + dotR, padTop + 5.dp.toPx())
-                    )
-                    drawCircle(
-                        color = outlineTint.copy(alpha = 0.45f),
-                        radius = dotR,
-                        center = Offset(size.width - padX - dotR, padTop + 5.dp.toPx())
-                    )
-                    drawCircle(
-                        color = outlineTint.copy(alpha = 0.45f),
-                        radius = dotR,
-                        center = Offset(size.width - padX - dotR * 3.8f, padTop + 5.dp.toPx())
-                    )
-
-                    // Schematic expression, main number, and live-preview hint lines inside mini display
-                    val lineRight = size.width - padX - 2.dp.toPx()
-                    val resLineH = (8.0f * unit).coerceAtMost((displayBottom - padTop) * 0.23f).coerceAtLeast(4f)
-                    val exprLineH = (3.5f * unit).coerceAtMost((displayBottom - padTop) * 0.11f).coerceAtLeast(2.2f)
-                    val liveHintH = (3.2f * unit).coerceAtMost((displayBottom - padTop) * 0.10f).coerceAtLeast(2.0f)
-                    val resW = innerW * 0.48f
-                    val exprW = innerW * 0.30f
-                    val liveHintW = innerW * 0.26f
-                    val bottomReserve = if (livePreviewMix > 0.05f) liveHintH + 4.dp.toPx() else 0f
-                    val resY = (displayBottom - 7.dp.toPx() - bottomReserve - resLineH).coerceAtLeast(padTop + 14.dp.toPx())
-                    if (resY - exprLineH - 3.dp.toPx() >= padTop + 10.dp.toPx()) {
-                        drawRoundRect(
-                            color = displaySubLineColor,
-                            topLeft = Offset(lineRight - exprW, resY - exprLineH - 3.dp.toPx()),
-                            size = Size(exprW, exprLineH),
-                            cornerRadius = CornerRadius(exprLineH / 2f, exprLineH / 2f)
-                        )
-                    }
-                    drawRoundRect(
-                        color = displayTextLineColor,
-                        topLeft = Offset(lineRight - resW, resY),
-                        size = Size(resW, resLineH),
-                        cornerRadius = CornerRadius(resLineH / 2f, resLineH / 2f)
-                    )
-                    if (livePreviewMix > 0.01f && resY + resLineH + 3.dp.toPx() + liveHintH <= displayBottom - 3.dp.toPx()) {
-                        drawRoundRect(
-                            color = primaryColor.copy(alpha = 0.65f * livePreviewMix),
-                            topLeft = Offset(lineRight - liveHintW, resY + resLineH + 3.dp.toPx()),
-                            size = Size(liveHintW, liveHintH),
-                            cornerRadius = CornerRadius(liveHintH / 2f, liveHintH / 2f)
-                        )
-                    }
-
-                    // 2. Mini Toggle Strip (fx + Voice)
-                    val chipW = 24.dp.toPx()
-                    val chipH = 9.dp.toPx()
-                    val chipY = stripTop + (stripH - chipH) * 0.5f
-                    drawRoundRect(
-                        color = fxChipColor,
-                        topLeft = Offset(padX, chipY),
-                        size = Size(chipW, chipH),
-                        cornerRadius = CornerRadius(chipH / 2f, chipH / 2f)
-                    )
-                    drawRoundRect(
-                        color = voiceChipColor,
-                        topLeft = Offset(size.width - padX - chipW * 1.25f, chipY),
-                        size = Size(chipW * 1.25f, chipH),
-                        cornerRadius = CornerRadius(chipH / 2f, chipH / 2f)
-                    )
-
-                    // 3. Mini 5x3 fx Grid (detached mode, DEG/RAD at col 0)
-                    val glowIntensity = state.glowIntensity.coerceIn(0.35f, 1.65f)
-                    if (pFx > 0.01f) {
-                        clipRect(
-                            left = 0f,
-                            top = deckTop.coerceAtLeast(0f),
-                            right = size.width,
-                            bottom = keypadTop
-                        ) {
-                            val fxCols = 5
-                            val fxRows = 3
-                            val fxCellGap = 2.6f * unit
-                            val fxCellW = (innerW - fxCellGap * (fxCols - 1)) / fxCols
-                            val fxCellH = (fxH - fxCellGap * (fxRows - 1)) / fxRows
-                            val fxCorner = (minOf(fxCellW, fxCellH) * cornerFactor).coerceAtMost(fxCellH * 0.5f)
-                            val fxTop = keypadTop - fxGap - fxH + (1f - pFx) * (fxH * 0.25f)
-
-                            for (r in 0 until fxRows) {
-                                for (c in 0 until fxCols) {
-                                    val x = padX + c * (fxCellW + fxCellGap)
-                                    val y = fxTop + r * (fxCellH + fxCellGap)
-                                    val isModeKey = r == 0 && c == 0
-                                    val hasMiniFxGlow = state.glowTarget == GlowTarget.ALL_KEYS ||
-                                        (state.glowTarget == GlowTarget.ACCENT_KEYS && isModeKey)
-                                    if (hasMiniFxGlow) {
-                                        val spread = 1.6f.dp.toPx() * (0.7f + 0.3f * glowIntensity)
-                                        val fxGlowAlpha = if (isModeKey) 0.32f else 0.18f
-                                        drawRoundRect(
-                                            color = primaryColor.copy(alpha = (fxGlowAlpha * glowIntensity * pFx).coerceIn(0f, 0.65f)),
-                                            topLeft = Offset(x - spread, y - spread),
-                                            size = Size(fxCellW + spread * 2f, fxCellH + spread * 2f),
-                                            cornerRadius = CornerRadius(fxCorner + spread, fxCorner + spread)
-                                        )
-                                    }
-                                    val tileColor = when {
-                                        isModeKey -> fxModeKeyColor
-                                        else -> fxNormalKeyColor
-                                    }.copy(alpha = pFx)
-                                    drawRoundRect(
-                                        color = tileColor,
-                                        topLeft = Offset(x, y),
-                                        size = Size(fxCellW, fxCellH),
-                                        cornerRadius = CornerRadius(fxCorner, fxCorner)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Mini 4x5 Standard Keypad Grid
-                    val kCols = 4
-                    val kRows = 5
-                    val colGap = 3.2f * unit
-                    val cellW = (innerW - colGap * (kCols - 1)) / kCols
-                    val keyCorner = (minOf(cellW, rowH) * cornerFactor).coerceAtMost(rowH * 0.5f)
-
-                    for (r in 0 until kRows) {
-                        for (c in 0 until kCols) {
-                            val x = padX + c * (cellW + colGap)
-                            val y = keypadTop + r * (rowH + rowGap)
-                            val isEquals = r == 4 && c == 3
-                            val isUtility = (r == 0 && c == 0) || (r == 4 && c == 2)
-                            val isOperator = (c == 3 && !isEquals) || (r == 0 && c in 1..2)
-                            val hasMiniGlow = when (state.glowTarget) {
-                                GlowTarget.OFF -> false
-                                GlowTarget.ACCENT_KEYS -> isEquals || isUtility
-                                GlowTarget.ALL_KEYS -> true
-                            }
-                            if (hasMiniGlow) {
-                                val rawGlow = if (isUtility) tertiaryColor else primaryColor
-                                val spread = 2.2f.dp.toPx() * (0.7f + 0.3f * glowIntensity)
-                                val roleAlpha = if (isEquals || isUtility) 0.40f else 0.22f
-                                drawRoundRect(
-                                    color = rawGlow.copy(alpha = (roleAlpha * glowIntensity).coerceIn(0f, 0.75f)),
-                                    topLeft = Offset(x - spread, y - spread),
-                                    size = Size(cellW + spread * 2f, rowH + spread * 2f),
-                                    cornerRadius = CornerRadius(keyCorner + spread, keyCorner + spread)
-                                )
-                            }
-
-                            val keyColor = when {
-                                isEquals -> equalsKeyColor
-                                isUtility -> utilityKeyColor
-                                isOperator -> operatorKeyColor
-                                else -> digitKeyColor
-                            }
-                            drawRoundRect(
-                                color = keyColor,
-                                topLeft = Offset(x, y),
-                                size = Size(cellW, rowH),
-                                cornerRadius = CornerRadius(keyCorner, keyCorner)
-                            )
-                        }
-                    }
-
-                    // Home gesture indicator pill
-                    val navW = size.width * 0.30f
-                    val navH = 2.2.dp.toPx()
-                    drawRoundRect(
-                        color = outlineTint.copy(alpha = 0.55f),
-                        topLeft = Offset((size.width - navW) * 0.5f, size.height - 4.5.dp.toPx()),
-                        size = Size(navW, navH),
-                        cornerRadius = CornerRadius(navH / 2f, navH / 2f)
-                    )
-                }
-            }
-
-            // Right telemetry & Material Expressive fx-state toggle column
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SettingsChoicePill(
-                    label = stringResource(
-                        if (previewFxOpen) {
-                            R.string.settings_layout_preview_fx_open
-                        } else {
-                            R.string.settings_layout_preview_fx_closed
-                        }
-                    ),
-                    icon = Icons.Rounded.Functions,
-                    selected = previewFxOpen,
-                    onClick = { previewFxOpen = !previewFxOpen },
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "settings_layout_preview_toggle_fx"
-                )
-
-                PreviewMetricPill(
-                    label = stringResource(R.string.settings_keypad_size_title),
-                    value = "${(state.keypadScale * 100f).roundToInt()}%"
-                )
-
-                PreviewMetricPill(
-                    label = stringResource(R.string.settings_fx_size_title),
-                    value = "${(state.fxScale * 100f).roundToInt()}%"
-                )
-
-                Text(
-                    text = stringResource(R.string.settings_layout_preview_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewMetricPill(
-    label: String,
-    value: String
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
-}

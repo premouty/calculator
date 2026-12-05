@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,6 +109,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.preferences.AngleUnit
+import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.ButtonShapeStyle
 import com.example.data.preferences.GlowTarget
 import com.example.data.preferences.KeyPressEffect
@@ -138,7 +140,9 @@ import kotlin.math.roundToInt
 @Composable
 fun CalculatorScreen(
     state: CalculatorUiState,
-    viewModel: CalculatorViewModel
+    viewModel: CalculatorViewModel,
+    onSelectAppLanguage: (AppLanguage) -> Unit = viewModel::setAppLanguage,
+    localeReloadKey: Int = 0
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -326,10 +330,11 @@ fun CalculatorScreen(
                         }
                     }
             ) {
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-                ) { innerPadding ->
+                key(state.appLanguage, localeReloadKey) {
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+                    ) { innerPadding ->
                     val displayCardHeightPxRef = remember { IntArray(1) }
                     val density = LocalDensity.current
                     val quickHistoryMaxHeight = if (state.isTopHistoryOpen) {
@@ -888,6 +893,7 @@ fun CalculatorScreen(
                         }
                     }
                 }
+                }
             }
         }
 
@@ -914,6 +920,7 @@ fun CalculatorScreen(
                 onToggleVibrationExpanded = viewModel::setSettingsVibrationExpanded,
                 onToggleDynamicColorExpanded = viewModel::setSettingsDynamicColorExpanded,
                 onSelectDesignTab = viewModel::setSettingsDesignTab,
+                onSelectAppLanguage = onSelectAppLanguage,
                 onToggleSound = viewModel::toggleSoundEnabled,
                 onChangeSoundVolume = viewModel::setSoundVolume,
                 onPreviewSoundVolume = viewModel::previewSoundVolume,

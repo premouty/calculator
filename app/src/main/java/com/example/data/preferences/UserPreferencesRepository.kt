@@ -106,8 +106,15 @@ enum class DynamicColorVibrancy {
     VIVID
 }
 
+enum class AppLanguage {
+    SYSTEM,
+    UKRAINIAN,
+    ENGLISH
+}
+
 data class UserCalcPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val angleUnit: AngleUnit = AngleUnit.DEG,
     val isScientificExpanded: Boolean = false,
     val isSoundEnabled: Boolean = false,
@@ -152,6 +159,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val ANGLE_UNIT = stringPreferencesKey("angle_unit")
         val SCIENTIFIC_EXPANDED = booleanPreferencesKey("scientific_expanded")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -195,6 +203,7 @@ class UserPreferencesRepository(private val context: Context) {
     private object SyncKeys {
         const val PREFS_NAME = "calc_prefs_sync"
         const val THEME_MODE = "theme_mode"
+        const val APP_LANGUAGE = "app_language"
         const val ANGLE_UNIT = "angle_unit"
         const val SCIENTIFIC_EXPANDED = "scientific_expanded"
         const val SOUND_ENABLED = "sound_enabled"
@@ -236,12 +245,16 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     private val syncPrefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(SyncKeys.PREFS_NAME, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(SyncKeys.PREFS_NAME, Context.MODE_PRIVATE)
 
     fun readInitialPreferencesSync(): UserCalcPreferences {
         val theme = syncPrefs.getString(SyncKeys.THEME_MODE, null)?.let {
             runCatching { ThemeMode.valueOf(it) }.getOrNull()
         } ?: ThemeMode.DARK
+
+        val appLanguage = syncPrefs.getString(SyncKeys.APP_LANGUAGE, null)?.let {
+            runCatching { AppLanguage.valueOf(it) }.getOrNull()
+        } ?: AppLanguage.SYSTEM
 
         val angle = syncPrefs.getString(SyncKeys.ANGLE_UNIT, null)?.let {
             runCatching { AngleUnit.valueOf(it) }.getOrNull()
@@ -316,6 +329,7 @@ class UserPreferencesRepository(private val context: Context) {
 
         return UserCalcPreferences(
             themeMode = theme,
+            appLanguage = appLanguage,
             angleUnit = angle,
             isScientificExpanded = syncPrefs.getBoolean(SyncKeys.SCIENTIFIC_EXPANDED, false),
             isSoundEnabled = syncPrefs.getBoolean(SyncKeys.SOUND_ENABLED, false),
@@ -361,6 +375,10 @@ class UserPreferencesRepository(private val context: Context) {
         val theme = prefs[Keys.THEME_MODE]?.let {
             runCatching { ThemeMode.valueOf(it) }.getOrNull()
         } ?: ThemeMode.DARK
+
+        val appLanguage = prefs[Keys.APP_LANGUAGE]?.let {
+            runCatching { AppLanguage.valueOf(it) }.getOrNull()
+        } ?: AppLanguage.SYSTEM
 
         val angle = prefs[Keys.ANGLE_UNIT]?.let {
             runCatching { AngleUnit.valueOf(it) }.getOrNull()
@@ -431,6 +449,9 @@ class UserPreferencesRepository(private val context: Context) {
         // Backfill synchronous mirror once for installations migrating from DataStore-only
         if (!syncPrefs.contains(SyncKeys.THEME_MODE) && prefs.contains(Keys.THEME_MODE)) {
             syncPrefs.edit().putString(SyncKeys.THEME_MODE, theme.name).apply()
+        }
+        if (!syncPrefs.contains(SyncKeys.APP_LANGUAGE) && prefs.contains(Keys.APP_LANGUAGE)) {
+            syncPrefs.edit().putString(SyncKeys.APP_LANGUAGE, appLanguage.name).apply()
         }
         if (!syncPrefs.contains(SyncKeys.ANGLE_UNIT) && prefs.contains(Keys.ANGLE_UNIT)) {
             syncPrefs.edit().putString(SyncKeys.ANGLE_UNIT, angle.name).apply()
@@ -549,6 +570,7 @@ class UserPreferencesRepository(private val context: Context) {
 
         UserCalcPreferences(
             themeMode = theme,
+            appLanguage = appLanguage,
             angleUnit = angle,
             isScientificExpanded = scientific,
             isSoundEnabled = soundEnabled,
@@ -593,6 +615,11 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) {
         syncPrefs.edit().putString(SyncKeys.THEME_MODE, mode.name).apply()
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        syncPrefs.edit().putString(SyncKeys.APP_LANGUAGE, language.name).apply()
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
     }
 
     suspend fun setAngleUnit(unit: AngleUnit) {

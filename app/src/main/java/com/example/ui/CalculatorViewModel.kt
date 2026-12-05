@@ -14,6 +14,7 @@ import com.example.audio.HapticStyle
 import com.example.data.local.CalculationRecord
 import com.example.data.local.CalculatorDatabase
 import com.example.data.preferences.AngleUnit
+import com.example.data.preferences.AppLanguage
 import com.example.data.preferences.ButtonShapeStyle
 import com.example.data.preferences.DEFAULT_DISPLAY_GLOW_CUSTOM_ARGB
 import com.example.data.preferences.DEFAULT_FX_SCALE
@@ -69,6 +70,7 @@ data class CalculatorUiState(
     val isInverseMode: Boolean = false,
     val angleUnit: AngleUnit = AngleUnit.DEG,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val isSoundEnabled: Boolean = false,
     val isVibrationEnabled: Boolean = false,
     val isFeedbackPermissionGranted: Boolean = false,
@@ -128,6 +130,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val initialPrefs = prefsRepository.readInitialPreferencesSync()
     private val _optimisticPrefs = MutableStateFlow(initialPrefs)
     private var hasUserModifiedTheme = false
+    private var hasUserModifiedAppLanguage = false
     private var hasUserModifiedAngle = false
     private var hasUserModifiedScientific = false
     private var hasUserModifiedSound = false
@@ -170,6 +173,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _state = MutableStateFlow(
         CalculatorUiState(
             themeMode = initialPrefs.themeMode,
+            appLanguage = initialPrefs.appLanguage,
             angleUnit = initialPrefs.angleUnit,
             isScientificExpanded = initialPrefs.isScientificExpanded,
             isSoundEnabled = initialPrefs.isSoundEnabled,
@@ -219,6 +223,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 _optimisticPrefs.update { current ->
                     current.copy(
                         themeMode = if (hasUserModifiedTheme) current.themeMode else dsPrefs.themeMode,
+                        appLanguage = if (hasUserModifiedAppLanguage) current.appLanguage else dsPrefs.appLanguage,
                         angleUnit = if (hasUserModifiedAngle) current.angleUnit else dsPrefs.angleUnit,
                         isScientificExpanded = if (hasUserModifiedScientific) current.isScientificExpanded else dsPrefs.isScientificExpanded,
                         isSoundEnabled = if (hasUserModifiedSound) current.isSoundEnabled else dsPrefs.isSoundEnabled,
@@ -275,6 +280,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         state.copy(
             history = history,
             themeMode = prefs.themeMode,
+            appLanguage = prefs.appLanguage,
             angleUnit = prefs.angleUnit,
             isScientificExpanded = prefs.isScientificExpanded,
             isSoundEnabled = prefs.isSoundEnabled,
@@ -319,6 +325,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = CalculatorUiState(
             themeMode = initialPrefs.themeMode,
+            appLanguage = initialPrefs.appLanguage,
             angleUnit = initialPrefs.angleUnit,
             isScientificExpanded = initialPrefs.isScientificExpanded,
             isSoundEnabled = initialPrefs.isSoundEnabled,
@@ -1169,6 +1176,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             prefsRepository.setDisplayGlowCustomArgb(argb)
+        }
+    }
+
+    fun setAppLanguage(language: AppLanguage) {
+        hasUserModifiedAppLanguage = true
+        _optimisticPrefs.update { it.copy(appLanguage = language) }
+        viewModelScope.launch {
+            prefsRepository.setAppLanguage(language)
         }
     }
 

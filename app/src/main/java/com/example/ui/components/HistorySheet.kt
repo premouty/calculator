@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.CalculationRecord
 import java.text.SimpleDateFormat
+import androidx.compose.ui.platform.LocalConfiguration
+import com.example.ui.theme.WithLocalizedResources
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -91,6 +93,7 @@ fun FullHistoryBottomSheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("history_modal_sheet")
     ) {
+        WithLocalizedResources {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -178,30 +181,43 @@ fun FullHistoryBottomSheet(
                 }
             }
         }
+        }
     }
 
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
-            title = { Text(stringResource(R.string.history_clear_confirm_title)) },
-            text = { Text(stringResource(R.string.history_clear_confirm_body)) },
+            title = {
+                WithLocalizedResources {
+                    Text(stringResource(R.string.history_clear_confirm_title))
+                }
+            },
+            text = {
+                WithLocalizedResources {
+                    Text(stringResource(R.string.history_clear_confirm_body))
+                }
+            },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearConfirm = false
-                        onClearAll()
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    modifier = Modifier.testTag("confirm_clear_history_button")
-                ) {
-                    Text(stringResource(R.string.action_clear))
+                WithLocalizedResources {
+                    TextButton(
+                        onClick = {
+                            showClearConfirm = false
+                            onClearAll()
+                        },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.testTag("confirm_clear_history_button")
+                    ) {
+                        Text(stringResource(R.string.action_clear))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel))
+                WithLocalizedResources {
+                    TextButton(onClick = { showClearConfirm = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
                 }
             }
         )
@@ -217,7 +233,8 @@ private fun HistoryRecordCard(
     onInspectBigNumber: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val timeText = remember(record.timestamp) {
+    val localeTag = LocalConfiguration.current.locales.toLanguageTags()
+    val timeText = remember(record.timestamp, localeTag) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(record.timestamp))
     }
 

@@ -92,6 +92,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -112,6 +113,7 @@ import com.example.audio.CalcSoundType
 import com.example.data.preferences.AngleUnit
 import com.example.domain.voice.ParsedVoiceMath
 import com.example.domain.voice.SpokenMathParser
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -585,6 +587,18 @@ private fun VoiceRecognitionDockContent(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val noMatchMsg = stringResource(R.string.voice_error_no_match)
+    val configuration = LocalConfiguration.current
+    val activeLocale = remember(configuration) {
+        val locales = configuration.locales
+        if (!locales.isEmpty) locales[0] else Locale.getDefault()
+    }
+    val recognitionLocaleTag by rememberUpdatedState(
+        when (activeLocale.language) {
+            "uk" -> "uk-UA"
+            "en" -> "en-US"
+            else -> activeLocale.toLanguageTag().ifBlank { "en-US" }
+        }
+    )
 
     val speechRecognizer = remember(context, isAvailable) {
         if (isAvailable) SpeechRecognizer.createSpeechRecognizer(context) else null
@@ -603,7 +617,7 @@ private fun VoiceRecognitionDockContent(
             parsedMath = null
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uk-UA")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, recognitionLocaleTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             }

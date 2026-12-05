@@ -1,0 +1,216 @@
+<resources>
+    <string name="app_name">ExpressiveCalc</string>
+    <string name="cd_history_button">Відкрити історію обчислень</string>
+    <string name="cd_theme_button">Перемкнути тему оформлення</string>
+    <string name="cd_feedback_toggle">Налаштування звуку та вібрації</string>
+    <string name="feedback_sound_label">Звук клавіш</string>
+    <string name="feedback_vibration_label">Вібрація клавіш</string>
+    <string name="feedback_permission_title">Дозвіл на звук та вібрацію</string>
+    <string name="feedback_permission_body">Дозвольте калькулятору відтворювати легкий відгук клавіш і тактильну вібрацію на цьому пристрої.</string>
+    <string name="feedback_permission_allow">Дозволити</string>
+    <string name="feedback_permission_deny">Не зараз</string>
+    <string name="feedback_permission_system_settings">Налаштування звуку</string>
+    <string name="feedback_permission_muted_hint">Здається, медіа-гучність на телефоні вимкнена — перевірте гучність або налаштування звуку.</string>
+    <string name="cd_scientific_toggle">Розгорнути або згорнути наукову панель</string>
+    <string name="cd_backspace">Видалити останній символ</string>
+    <string name="cd_pull_handle">Потягніть вниз для швидкої історії</string>
+    <string name="cd_copy_result">Скопіювати результат</string>
+    <string name="cd_delete_record">Видалити запис</string>
+    <string name="cd_close">Закрити</string>
+
+    <string name="history_title">Історія обчислень</string>
+    <string name="history_quick_title">Останні обчислення</string>
+    <string name="history_view_all">Уся історія</string>
+    <string name="history_collapse">Згорнути</string>
+    <string name="history_empty_title">Історія поки порожня</string>
+    <string name="history_empty_subtitle">Виконані обчислення автоматично з’являться тут</string>
+    <string name="history_clear_all">Очистити все</string>
+    <string name="history_clear_confirm_title">Очистити всю історію?</string>
+    <string name="history_clear_confirm_body">Усі збережені вирази та результати буде видалено з пристрою без можливості відновлення.</string>
+    <string name="action_cancel">Скасувати</string>
+    <string name="action_clear">Очистити</string>
+
+    <string name="group_today">Сьогодні</string>
+    <string name="group_yesterday">Вчора</string>
+    <string name="group_earlier">Раніше</string>
+
+    <string name="theme_light">Світла</string>
+    <string name="theme_dark">Темна</string>
+
+    <string name="copied_snackbar">Скопіювано в буфер обміну</string>
+
+    <string name="big_number_full_title">Повне значення числа</string>
+    <string name="big_number_digits_count">%1$d знаків</string>
+    <string name="tap_for_full_number">Натисніть для повного числа</string>
+    <string name="big_number_copy_button">Копіювати число</string>
+
+    <string name="error_division_by_zero">Ділення на нуль неможливе</string>
+    <string name="error_domain">Поза областю визначення</string>
+    <string name="error_syntax">Некоректний вираз</string>
+    <string name="error_overflow">Число занадто велике</string>
+
+    <string name="easter_egg_liza">я люблю лізу🩷</string>
+
+    <string name="cd_voice_input">Голосове введення</string>
+    <string name="voice_input_chip">Голос</string>
+    <string name="voice_input_title">Голосове введення</string>
+    <string name="voice_listening">Слухаю… скажіть приклад</string>
+    <string name="voice_speak_hint">Наприклад: «двадцять п’ять плюс п’ятнадцять» або «два в степені десять»</string>
+    <string name="voice_tap_to_speak">Натисніть мікрофон, щоб почати</string>
+    <string name="voice_stop_listening">Зупинити</string>
+    <string name="voice_spoken_label">Почуто:</string>
+    <string name="voice_no_math_found">Не вдалося виділити математичний вираз. Спробуйте сказати чіткіше, наприклад: «12 помножити на 4».</string>
+    <string name="voice_apply">Вставити</string>
+    <string name="voice_evaluate">Порахувати</string>
+    <string name="voice_retry">Сказати ще раз</string>
+    <string name="voice_unavailable">Розпізнавання мовлення недоступне на цьому пристрої</string>
+    <string name="voice_error_no_match">Не вдалося розпізнати мовлення. Спробуйте ще раз</string>
+    <string name="voice_error_generic">Помилка розпізнавання мовлення (%1$d)</string>
+    <string name="voice_permission_title">Потрібен доступ до мікрофона</string>
+    <string name="voice_permission_body">Дозвольте доступ до мікрофона, щоб диктувати приклади та обчислення голосом.</string>
+    <string name="voice_permission_grant">Надати доступ</string>
+    <string name="voice_permission_settings">Відкрити налаштування</string>
+
+    <string name="cd_settings_button">Відкрити налаштування</string>
+    <string name="settings_title">Налаштування</string>
+    <string name="settings_open_all">Усі налаштування</string>
+    <string name="settings_section_feedback">Звук і тактильний відгук</string>
+    <string name="settings_section_language">Мова інтерфейсу</string>
+    <string name="settings_language_subtitle">Мова меню, підказок та голосового введення</string>
+    <string name="settings_language_system">Системна</string>
+    <string name="settings_language_ukrainian">Українська</string>
+    <string name="settings_language_english">English</string>
+    <string name="language_applying_title">Застосування мови…</string>
+    <string name="language_applying_ready">Готово</string>
+    <string name="settings_section_appearance">Зовнішній вигляд</string>
+    <string name="settings_section_extras">Додаткові можливості</string>
+
+    <string name="settings_sound_volume_title">Гучність звуку клавіш</string>
+
+    <string name="settings_haptic_intensity_title">Інтенсивність вібрації</string>
+    <string name="settings_haptic_light">Легка</string>
+    <string name="settings_haptic_medium">Середня</string>
+    <string name="settings_haptic_strong">Сильна</string>
+    <string name="settings_haptic_advanced_toggle">Розгорнуті налаштування вібрації</string>
+    <string name="settings_haptic_summary_accent">%1$s · акцент на «=»</string>
+    <string name="settings_haptic_style_title">Режим вібрації</string>
+    <string name="settings_haptic_style_adaptive">Адаптивна</string>
+    <string name="settings_haptic_style_system">Системна</string>
+    <string name="settings_haptic_style_pulse">Імпульсна</string>
+    <string name="settings_haptic_style_adaptive_hint">Апаратні імпульси для точного відгуку (рекомендовано за замовчуванням)</string>
+    <string name="settings_haptic_style_system_hint">Системний двигун пристрою — оптимально для Xiaomi, HyperOS / MIUI та Samsung</string>
+    <string name="settings_haptic_style_pulse_hint">Ручне налаштування тривалості та сили імпульсу</string>
+    <string name="settings_haptic_strength_title">Сила відгуку</string>
+    <string name="settings_haptic_duration_title">Тривалість імпульсу</string>
+    <string name="settings_haptic_duration_value">%1$d мс</string>
+    <string name="settings_haptic_accent_equals_title">Виразніший відгук на «=» і дії</string>
+    <string name="settings_haptic_accent_equals_subtitle">Окремий акцент на клавішах операцій та дорівнює</string>
+    <string name="settings_haptic_test_digit">Тест клавіші</string>
+    <string name="settings_haptic_test_equals">Тест «=»</string>
+
+    <string name="settings_theme_title">Тема оформлення</string>
+    <string name="settings_dynamic_color_title">Динамічні кольори (Material You)</string>
+    <string name="settings_dynamic_color_subtitle">Адаптувати палітру під кольори шпалер</string>
+    <string name="settings_dynamic_source_title">Джерело акценту Material You</string>
+    <string name="settings_dynamic_source_primary">Основний</string>
+    <string name="settings_dynamic_source_secondary">Додатковий</string>
+    <string name="settings_dynamic_source_tertiary">Контраст</string>
+    <string name="settings_dynamic_vibrancy_title">Насиченість Material You</string>
+    <string name="settings_dynamic_vibrancy_natural">М’яка</string>
+    <string name="settings_dynamic_vibrancy_balanced">Баланс</string>
+    <string name="settings_dynamic_vibrancy_vivid">Яскрава</string>
+    <string name="settings_dynamic_color_expand">Параметри палітри</string>
+    <string name="settings_dynamic_color_hide">Сховати параметри</string>
+    <string name="settings_color_buttons_title">Кнопки під колір теми</string>
+    <string name="settings_color_buttons_digits">Цифри</string>
+    <string name="settings_color_buttons_operators">Оператори</string>
+    <string name="settings_color_buttons_utilities">AC та ⌫</string>
+    <string name="settings_color_buttons_fx">Панель fx</string>
+    <string name="settings_custom_color_title">Власний колір акценту</string>
+    <string name="settings_custom_color_hue">Відтінок</string>
+    <string name="settings_custom_color_saturation">Насиченість</string>
+    <string name="settings_color_recommended">Рекомендовані</string>
+    <string name="settings_color_custom">Свій</string>
+    <string name="settings_button_shape_title">Форма кнопок</string>
+    <string name="settings_shape_pill">Округлі</string>
+    <string name="settings_shape_squircle">Сквіркл</string>
+    <string name="settings_shape_sharp">Геометрія</string>
+
+    <string name="settings_section_layout">Розмір і режим панелей</string>
+    <string name="settings_section_customization_hub">Кастомізація та анімації</string>
+    <string name="settings_subsection_layout_shape">Макет, форма та розмір</string>
+    <string name="settings_subsection_design_layout">Зовнішній вигляд, форма та макет</string>
+    <string name="settings_design_tab_appearance">Кольори й тема</string>
+    <string name="settings_design_tab_shape">Форма й розмір</string>
+    <string name="settings_subsection_glow_display">Підсвітка та сяйво дисплея</string>
+    <string name="settings_subsection_animations">Анімації та ефекти</string>
+
+    <string name="settings_layout_preview_label">Живий перегляд макета</string>
+    <string name="settings_layout_preview_hint">Торкніться макета, щоб перевірити fx</string>
+    <string name="settings_layout_preview_fx_open">fx відкрито</string>
+    <string name="settings_layout_preview_fx_closed">fx згорнуто</string>
+    <string name="settings_fx_mode_title">Розташування панелі fx</string>
+    <string name="settings_fx_mode_detached">Окремо</string>
+    <string name="settings_fx_mode_unified">З’єднано</string>
+    <string name="settings_fx_mode_detached_hint">Класичний режим: fx висувається під дисплеєм, цифри не змінюють висоту</string>
+    <string name="settings_fx_mode_unified_hint">З’єднана панель: при відкритті fx цифри стискаються, залишаючи більше місця зверху</string>
+    <string name="settings_keypad_size_title">Панель цифр</string>
+    <string name="settings_fx_size_title">Панель fx</string>
+
+    <string name="settings_section_glow">Підсвітка та сяйво</string>
+    <string name="settings_glow_target_title">Підсвітка клавіш</string>
+    <string name="settings_glow_target_off">Вимкнено</string>
+    <string name="settings_glow_target_accents">Акценти</string>
+    <string name="settings_glow_target_all">Усі клавіші</string>
+    <string name="settings_glow_intensity_title">Яскравість підсвітки</string>
+    <string name="settings_glow_color_title">Колір підсвітки</string>
+    <string name="settings_glow_color_auto">Авто</string>
+
+    <string name="settings_display_glow_style_title">Стиль сяйва дисплея</string>
+    <string name="settings_display_glow_aurora">Аврора</string>
+    <string name="settings_display_glow_neon_frame">Рамка</string>
+    <string name="settings_display_glow_horizon">Горизонт</string>
+    <string name="settings_display_glow_intensity_title">Яскравість сяйва дисплея</string>
+    <string name="settings_display_glow_color_title">Колір сяйва дисплея</string>
+
+    <string name="settings_section_animations">Анімації та фішки</string>
+    <string name="settings_theme_anim_title">Анімація зміни теми</string>
+    <string name="settings_theme_anim_circle">Хвиля</string>
+    <string name="settings_theme_anim_crossfade">Згасання</string>
+    <string name="settings_theme_anim_diagonal">Діагональ</string>
+    <string name="settings_theme_anim_curtain">Шторка</string>
+    <string name="settings_theme_anim_instant">Миттєво</string>
+
+    <string name="settings_key_effect_title">Ефект натискання клавіш</string>
+    <string name="settings_key_effect_spring">Пружина</string>
+    <string name="settings_key_effect_shockwave">Хвиля</string>
+    <string name="settings_key_effect_neon">Іскра</string>
+    <string name="settings_key_effect_tilt">3D-нахил</string>
+    <string name="settings_result_anim_title">Анімація результату (=)</string>
+    <string name="settings_result_anim_slide">Плавно</string>
+    <string name="settings_result_anim_pop">Стрибок</string>
+    <string name="settings_result_anim_shimmer">Блік</string>
+    <string name="settings_result_anim_focus">Фокус</string>
+    <string name="settings_result_anim_glide">Потік</string>
+    <string name="settings_result_anim_flip">Переворот</string>
+    <string name="settings_result_anim_preview_hint">Натисніть, щоб перевірити «=»</string>
+    <string name="settings_press_sparks_title">Експресивний відгук</string>
+    <string name="settings_press_sparks_subtitle">Жива геометрія та тональні хвилі у стилі Material Expressive</string>
+    <string name="settings_press_sparks_style_title">Стиль ефекту</string>
+    <string name="settings_press_sparks_halo">Ореол</string>
+    <string name="settings_press_sparks_petal">Пелюстка</string>
+    <string name="settings_press_sparks_wave">Хвиля</string>
+    <string name="settings_press_sparks_capsules">Капсули</string>
+    <string name="settings_press_sparks_clover">Конюшина</string>
+    <string name="settings_press_sparks_prism">Призма</string>
+    <string name="settings_expressive_preview_hint">Натисніть на клавіші, щоб перевірити ефект</string>
+    <string name="settings_glow_breathing_title">Дихання сяйва дисплея</string>
+    <string name="settings_glow_breathing_subtitle">М’яка жива пульсація атмосферного сяйва дисплея</string>
+
+    <string name="settings_live_preview_title">Жива підказка результату</string>
+    <string name="settings_live_preview_subtitle">Показувати попередній результат під час введення</string>
+    <string name="settings_ambient_glow_title">Атмосферне сяйво дисплея</string>
+    <string name="settings_ambient_glow_subtitle">Виразне фонове підсвічування картки дисплея з вибором стилю</string>
+    <string name="settings_reset_defaults">Скинути налаштування</string>
+    <string name="settings_reset_done">Налаштування скинуто</string>
+</resources>

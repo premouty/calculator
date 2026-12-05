@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.domain.math.NumberFormatter
 import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.WithLocalizedResources
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +72,7 @@ fun BigNumberViewerDialog(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         modifier = Modifier.testTag("big_number_viewer_dialog")
     ) {
+        WithLocalizedResources {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -223,6 +225,7 @@ fun BigNumberViewerDialog(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
         }
     }
 }

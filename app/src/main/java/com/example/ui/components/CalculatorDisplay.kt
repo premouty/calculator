@@ -152,6 +152,7 @@ import com.example.data.preferences.ResultAnimStyle
 import com.example.domain.math.MathErrorType
 import com.example.ui.CalculatorUiState
 import com.example.ui.theme.ThemeMode
+import com.example.ui.theme.WithLocalizedResources
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -1915,6 +1916,7 @@ private fun FeedbackTogglePill(
             shape = RoundedCornerShape(20.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
+            WithLocalizedResources {
             Column(
                 modifier = Modifier
                     .widthIn(min = 216.dp)
@@ -1967,6 +1969,7 @@ private fun FeedbackTogglePill(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
             }
         }
     }
@@ -2298,73 +2301,81 @@ fun FeedbackPermissionDialog(
             }
         },
         title = {
-            Text(
-                text = stringResource(R.string.feedback_permission_title),
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            WithLocalizedResources {
                 Text(
-                    text = stringResource(R.string.feedback_permission_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = stringResource(R.string.feedback_permission_title),
+                    style = MaterialTheme.typography.titleLarge,
                     textAlign = TextAlign.Center
                 )
-                if (isMediaVolumeZero) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+            }
+        },
+        text = {
+            WithLocalizedResources {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.feedback_permission_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    if (isMediaVolumeZero) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+                                    }
                                 }
-                            }
-                    ) {
-                        Text(
-                            text = stringResource(R.string.feedback_permission_muted_hint),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
+                        ) {
+                            Text(
+                                text = stringResource(R.string.feedback_permission_muted_hint),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = onAllow,
-                modifier = Modifier.testTag("feedback_permission_allow_button")
-            ) {
-                Text(text = stringResource(R.string.feedback_permission_allow))
+            WithLocalizedResources {
+                Button(
+                    onClick = onAllow,
+                    modifier = Modifier.testTag("feedback_permission_allow_button")
+                ) {
+                    Text(text = stringResource(R.string.feedback_permission_allow))
+                }
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (isMediaVolumeZero) {
-                    TextButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+            WithLocalizedResources {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (isMediaVolumeZero) {
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
+                                }
                             }
+                        ) {
+                            Text(text = stringResource(R.string.feedback_permission_system_settings))
                         }
-                    ) {
-                        Text(text = stringResource(R.string.feedback_permission_system_settings))
                     }
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("feedback_permission_deny_button")
-                ) {
-                    Text(text = stringResource(R.string.feedback_permission_deny))
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("feedback_permission_deny_button")
+                    ) {
+                        Text(text = stringResource(R.string.feedback_permission_deny))
+                    }
                 }
             }
         }
